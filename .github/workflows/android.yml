@@ -70,19 +70,67 @@ jobs:
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
           printf '%s\n' "$sdk/cmdline-tools/19.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
       - name: Run native fixture on official Android emulator
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' 'system-images;android-35;default;x86_64'
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
-          echo no | avdmanager create avd --force --name mz-smoke --package 'system-images;android-35;default;x86_64'
-          "$ANDROID_HOME/emulator/emulator" -avd mz-smoke -no-window -no-audio -no-snapshot -wipe-data -no-boot-anim -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -version
+          "$emulator" -accel-check
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/mz-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --force --name mz-smoke --package 'system-images;android-35;default;x86_64' --abi x86_64 <<< no
+          "$emulator" -list-avds | grep -Fx mz-smoke
+          export ANDROID_SERIAL=emulator-5554
+          adb start-server
+          emulator_log="$RUNNER_TEMP/emulator.log"
+          emulator_pid=
+          cleanup() {
+            status=$?
+            trap - EXIT
+            set +e
+            if [ "$status" -ne 0 ]; then
+              echo "::group::ADB diagnostics"
+              timeout 10 adb devices -l
+              timeout 10 adb -s "$ANDROID_SERIAL" logcat -d -t 200
+              echo "::endgroup::"
+            fi
+            timeout 10 adb -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1
+            if [ -n "$emulator_pid" ]; then
+              kill "$emulator_pid" 2>/dev/null || true
+              wait "$emulator_pid" 2>/dev/null || true
+            fi
+            echo "::group::Emulator output (last 250 lines)"
+            if [ -f "$emulator_log" ]; then tail -n 250 "$emulator_log"; fi
+            echo "::endgroup::"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          # Current official software rendering mode, with required KVM CPU acceleration.
+          "$emulator" -avd mz-smoke -port 5554 -accel on -gpu software -no-window -no-audio \
+            -no-snapshot -wipe-data -no-boot-anim -verbose > "$emulator_log" 2>&1 &
           emulator_pid=$!
-          trap 'adb emu kill || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 300 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
-          adb shell input keyevent 82
+          deadline=$((SECONDS + 600))
+          while :; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "::error::Android emulator exited before boot completed"
+              exit 1
+            fi
+            if [ "$(timeout 5 adb -s "$ANDROID_SERIAL" get-state 2>/dev/null || true)" = device ] &&
+              [ "$(timeout 5 adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::Android emulator did not finish booting within 600 seconds"
+              exit 1
+            fi
+            sleep 5
+          done
+          adb -s "$ANDROID_SERIAL" shell input keyevent 82
           ./gradlew --no-daemon :app:connectedDebugAndroidTest
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [verify, device-smoke]
