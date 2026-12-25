@@ -69,6 +69,15 @@ jobs:
           "$manager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
           printf '%s\n' "$sdk/cmdline-tools/19.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
+      - name: Install Android emulator runtime libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The official Linux emulator links these host libraries even in headless mode.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpulse0 libnss3 libx11-6 libxext6 libxi6 libxkbfile1 libxcb1 libsm6 libice6 \
+            libdrm2 libgbm1 libfreetype6 libpng16-16t64 libexpat1 zlib1g
       - name: Run native fixture on official Android emulator
         shell: bash
         run: |
@@ -76,7 +85,15 @@ jobs:
           sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' 'system-images;android-35;default;x86_64'
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
-          emulator="$ANDROID_HOME/emulator/emulator"
+          emulator_dir="$ANDROID_HOME/emulator"
+          emulator="$emulator_dir/emulator"
+          qemu="$emulator_dir/qemu/linux-x86_64/qemu-system-x86_64"
+          dependency_log="$RUNNER_TEMP/emulator-dependencies.log"
+          if ! LD_LIBRARY_PATH="$emulator_dir/lib64:$emulator_dir/lib64/qt/lib" ldd "$qemu" | tee "$dependency_log" ||
+            grep -q 'not found' "$dependency_log"; then
+            echo "::error::Android emulator host runtime dependencies are missing or incompatible"
+            exit 1
+          fi
           "$emulator" -version
           "$emulator" -accel-check
           export ANDROID_AVD_HOME="$RUNNER_TEMP/mz-avd"
