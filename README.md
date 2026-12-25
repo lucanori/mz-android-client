@@ -4,7 +4,7 @@ An unofficial, fully native Android client for [Macchina Zero](https://macchinaz
 
 ## Install
 
-Download the signed APK and its SHA-256 checksum from [Releases](https://github.com/lucanori/mz-android-client/releases). Android 8 (API 26) or newer. Android may ask permission to install from the app that opened the APK. Updates use the same release signing key.
+Download the signed APK and its SHA-256 checksum from [Releases](https://github.com/lucanori/mz-android-client/releases). Android 8 (API 26) or newer. Application ID: `io.github.lucanori.mzandroidclient`. Android may ask permission to install from the app that opened the APK. Updates use the same release signing key.
 
 ## What works
 
@@ -30,7 +30,7 @@ JDK 17, Android SDK Platform 36 and Build Tools 36.0.0.
 
 Debug builds have a different application ID and are not release updates. For a build-from-source distribution using its own signing infrastructure (including F-Droid), `./gradlew :app:assembleRelease` produces an unsigned APK when no distribution signing variables are present. No proprietary SDK or Google Play Services requirement. The project includes Fastlane metadata; it has not been submitted to F-Droid.
 
-A maintainer updates `version.properties` (monotonically increasing versionCode), commits, and creates the matching tag `v<versionName>`. GitHub Actions verifies tests/lint/build, runs a deterministic native UI fixture on an official Android emulator, and publishes a signed APK with checksum directly to GitHub Releases. Release signing must use one stable, securely backed-up key; required repository secrets are `MZ_KEYSTORE_B64`, `MZ_KEYSTORE_PASSWORD`, `MZ_KEY_ALIAS`, `MZ_KEY_PASSWORD`. The distribution key is a PKCS#12 keystore (same key and store password). Release builds fail if signing is not configured. Do not commit keys.
+A maintainer updates `version.properties` (monotonically increasing versionCode), commits, and creates the matching tag `v<versionName>` on a commit reachable from `main`. GitHub Actions verifies tests/lint/build, runs a deterministic native UI fixture on an official Android emulator, and publishes a signed APK with checksum directly to GitHub Releases. Release signing must use one stable, securely backed-up key; required repository secrets are `MZ_KEYSTORE_B64`, `MZ_KEYSTORE_PASSWORD`, `MZ_KEY_ALIAS`, `MZ_KEY_PASSWORD`. The distribution key is a PKCS#12 keystore (same key and store password). Release builds fail if signing is not configured. Do not commit keys.
 
 ## License and credits
 

@@ -136,7 +136,7 @@ class NotificationSettings(context: Context) {
     }
 
     companion object {
-        const val INBOX_ACTION = "it.mz.client.OPEN_UNREAD_REPLIES"
+        const val INBOX_ACTION = "io.github.lucanori.mzandroidclient.OPEN_UNREAD_REPLIES"
         const val CHANNEL_ID = "mz_unread_replies"
         private const val WORK_NAME = "mz_unread_reply_poll"
         private const val NOTIFICATION_ID = 127

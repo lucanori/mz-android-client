@@ -20,7 +20,7 @@ android {
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     defaultConfig {
-        applicationId = "it.mz.client"
+        applicationId = "io.github.lucanori.mzandroidclient"
         minSdk = 26
         targetSdk = 36
         versionCode = version.getProperty("versionCode").toInt()
