@@ -15,7 +15,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Install verified Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/mz-android-sdk"
+          archive="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Command-line Tools 19.0, Google package 13114758.
+          # The published Google repository SHA-1 and independently verified SHA-256 both bind the archive.
+          curl --fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 300 \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip --output "$archive"
+          printf '%s  %s\n' '5fdcc763663eefb86a5b8879697aa6088b041e70' "$archive" | sha1sum -c -
+          printf '%s  %s\n' '7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee' "$archive" | sha256sum -c -
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          rm -f "$archive"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/19.0"
+          manager="$sdk/cmdline-tools/19.0/bin/sdkmanager"
+          "$manager" --sdk_root="$sdk" --version
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$manager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/19.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
       - run: ./gradlew --no-daemon :core:test :app:lintDebug :app:assembleDebug
   device-smoke:
     runs-on: ubuntu-latest
@@ -26,10 +47,32 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install verified Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/mz-android-sdk"
+          archive="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Command-line Tools 19.0, Google package 13114758.
+          # The published Google repository SHA-1 and independently verified SHA-256 both bind the archive.
+          curl --fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 300 \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip --output "$archive"
+          printf '%s  %s\n' '5fdcc763663eefb86a5b8879697aa6088b041e70' "$archive" | sha1sum -c -
+          printf '%s  %s\n' '7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee' "$archive" | sha256sum -c -
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          rm -f "$archive"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/19.0"
+          manager="$sdk/cmdline-tools/19.0/bin/sdkmanager"
+          "$manager" --sdk_root="$sdk" --version
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$manager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/19.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
       - name: Run native fixture on official Android emulator
         run: |
           set -eu
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'emulator' 'system-images;android-35;default;x86_64'
+          sdkmanager --sdk_root="$ANDROID_HOME" 'emulator' 'system-images;android-35;default;x86_64'
           test -c /dev/kvm
           sudo chmod 666 /dev/kvm
           echo no | avdmanager create avd --force --name mz-smoke --package 'system-images;android-35;default;x86_64'
@@ -54,7 +97,28 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Install verified Android SDK command-line tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/mz-android-sdk"
+          archive="$RUNNER_TEMP/android-commandline-tools.zip"
+          # Command-line Tools 19.0, Google package 13114758.
+          # The published Google repository SHA-1 and independently verified SHA-256 both bind the archive.
+          curl --fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 300 \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip --output "$archive"
+          printf '%s  %s\n' '5fdcc763663eefb86a5b8879697aa6088b041e70' "$archive" | sha1sum -c -
+          printf '%s  %s\n' '7ec965280a073311c339e571cd5de778b9975026cfcbe79f2b1cdcb1e15317ee' "$archive" | sha256sum -c -
+          mkdir -p "$sdk/cmdline-tools"
+          unzip -q "$archive" -d "$sdk/cmdline-tools"
+          rm -f "$archive"
+          mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/19.0"
+          manager="$sdk/cmdline-tools/19.0/bin/sdkmanager"
+          "$manager" --sdk_root="$sdk" --version
+          (set +o pipefail; yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null)
+          "$manager" --sdk_root="$sdk" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk/cmdline-tools/19.0/bin" "$sdk/platform-tools" "$sdk/emulator" >> "$GITHUB_PATH"
       - name: Validate release version
         run: |
           version=$(sed -n 's/^versionName=//p' version.properties)
