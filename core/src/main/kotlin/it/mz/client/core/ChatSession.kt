@@ -38,10 +38,18 @@ class ChatSession(private val create:()->ChatTransport,private val pollMillis:Lo
             s.copy(draft=text,error=if(s.uncertain)s.error else null,paidIntent=if(same)s.paidIntent else null,paidIntentAt=if(same)s.paidIntentAt else 0,uncertain=if(text==s.draft)s.uncertain else false)
         }
     }
-    private fun offer(action:ChatAction):Boolean {
+    private fun offer(action:ChatAction,prepare:(ChatState)->ChatState={it}):Boolean {
         val channel=queue?:return false
-        if(_state.value.busy||!channel.trySend(action).isSuccess)return false
-        update{it.copy(busy=true,error=null)}
+        val before=_state.value
+        if(!before.running||!before.connected||before.busy)return false
+        // A waiting receiver may resume inline on Main.immediate. Publish pending
+        // state (including the paid nonce) BEFORE sending, so its receipt is final.
+        val pending=prepare(before).copy(busy=true,error=null)
+        if(!_state.compareAndSet(before,pending))return false
+        if(!channel.trySend(action).isSuccess) {
+            _state.compareAndSet(pending,before)
+            return false
+        }
         return true
     }
     fun older():Boolean {
@@ -65,9 +73,9 @@ class ChatSession(private val create:()->ChatTransport,private val pollMillis:Lo
         }
         val action=if(paid) s.paidIntent?.takeIf{it.text==s.draft&&it.cost==terms.longCost}
             ?:ChatAction.Send(s.draft,terms.longCost,ChatText.nonce()) else ChatAction.Send(s.draft)
-        if(!offer(action))return false
-        if(paid)update{it.copy(paidIntent=action,paidIntentAt=if(it.paidIntent==action)it.paidIntentAt else System.nanoTime())}
-        return true
+        return offer(action){before->
+            if(paid)before.copy(paidIntent=action,paidIntentAt=if(before.paidIntent==action)before.paidIntentAt else System.nanoTime()) else before
+        }
     }
     private fun clearConversation(denied:Boolean,error:String?) {
         update{it.copy(log=ChatLog(),terms=null,connected=false,busy=false,denied=denied,error=error,draft=if(denied)"" else it.draft,

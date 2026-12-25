@@ -198,4 +198,43 @@ class ChatTest {
         assertEquals(2,connections);assertEquals(2,closed)
     }
 
+    @Test fun synchronousReceiverCannotLeaveJoinOrSendBusy():Unit=runBlocking {
+        var joined=false
+        var failNextSend=false
+        val actions=mutableListOf<ChatAction>()
+        val session=ChatSession({
+            object:ChatTransport {
+                override suspend fun enter(actor:String)=terms
+                override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage {
+                    actions+=action
+                    if(action is ChatAction.Join)joined=true
+                    if(action is ChatAction.Send&&failNextSend)throw java.io.IOException("Inline receipt lost")
+                    return ChatProtocol.parse(json(pass=if(joined)1000 else 0))
+                }
+                override fun close(){}
+            }
+        },pollMillis=10_000)
+        val job=launch(Dispatchers.Unconfined){session.run("reader")}
+        try {
+            assertTrue(session.state.value.canJoin)
+            assertTrue(session.join(1))
+            assertEquals(ChatAction.Join(1),actions.last())
+            assertTrue(session.state.value.canWrite,"Immediate Join receipt must leave controls usable, state=${session.state.value}")
+            session.draft("x".repeat(481))
+            assertTrue(session.send(3))
+            assertTrue(actions.last() is ChatAction.Send)
+            assertFalse(session.state.value.busy)
+            assertEquals("",session.state.value.draft)
+            assertNull(session.state.value.paidIntent)
+            session.draft("y".repeat(481))
+            failNextSend=true
+            assertTrue(session.send(3))
+            val unknown=actions.last() as ChatAction.Send
+            assertFalse(session.state.value.busy)
+            assertTrue(session.state.value.uncertain)
+            assertEquals(unknown,session.state.value.paidIntent)
+            assertEquals(unknown.text,session.state.value.draft)
+        } finally {job.cancelAndJoin()}
+    }
+
 }

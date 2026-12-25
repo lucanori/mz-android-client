@@ -19,6 +19,10 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatSmokeTest {
     @get:Rule val compose=createAndroidComposeRule<ComponentActivity>()
+    private fun waitFor(label:String,condition:()->Boolean) {
+        try {compose.waitUntil(5_000,condition)}
+        catch(e:ComposeTimeoutException) {throw AssertionError("Chat fixture checkpoint: $label",e)}
+    }
 
     @Test fun roomRequiresExplicitJoinAndStopsWhenClosed() {
         val actions=CopyOnWriteArrayList<ChatAction>()
@@ -42,7 +46,7 @@ class ChatSmokeTest {
                 else Text("Home fixture")
             }
         }
-        compose.waitUntil(5_000){session.state.value.connected}
+        waitFor("initial authorized read"){session.state.value.connected}
         compose.onNodeWithText("Read only").assertExists()
         compose.onNodeWithText("Synthetic room message").assertExists()
         compose.onNodeWithText("Join · 1").performClick()
@@ -52,14 +56,14 @@ class ChatSmokeTest {
         assertFalse(actions.any{it is ChatAction.Join})
         compose.onNodeWithText("Join · 1").performClick()
         compose.onNodeWithText("Join for 1 streetcred").performClick()
-        compose.waitUntil(5_000){session.state.value.canWrite}
+        waitFor("explicit Join receipt enables writing"){session.state.value.canWrite}
         assertEquals(1,actions.count{it is ChatAction.Join})
         compose.onNode(hasSetTextAction()).performTextInput("Synthetic message")
         compose.onNodeWithText("Send").performClick()
-        compose.waitUntil(5_000){actions.any{it is ChatAction.Send}&&!session.state.value.busy}
+        waitFor("named Send receipt clears busy"){actions.any{it is ChatAction.Send}&&!session.state.value.busy}
         assertEquals("Synthetic message",(actions.single{it is ChatAction.Send} as ChatAction.Send).text)
         compose.onNodeWithText("‹ Back").performClick()
-        compose.waitUntil(5_000){closed.get()}
+        waitFor("closing room closes transport"){closed.get()}
         compose.onNodeWithText("Home fixture").assertExists()
         assertFalse(session.state.value.running)
         assertTrue(session.state.value.log.lines.isEmpty())
@@ -80,14 +84,14 @@ class ChatSmokeTest {
             }
         },pollMillis=100)
         compose.setContent { MzTheme { ChatScreen("fixture",onClose={},link={},sessionOverride=session) } }
-        compose.waitUntil(5_000){session.state.value.connected&&calls.get()>0}
+        waitFor("foreground room starts"){session.state.value.connected&&calls.get()>0}
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
-        compose.waitUntil(5_000){closed.get()==1&&!session.state.value.running}
+        waitFor("pause closes foreground transport"){closed.get()==1&&!session.state.value.running}
         val stopped=calls.get()
         Thread.sleep(350)
         assertEquals(stopped,calls.get())
         assertEquals(1,opened.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.waitUntil(5_000){opened.get()==2&&calls.get()>stopped&&session.state.value.connected}
+        waitFor("resume opens fresh foreground transport"){opened.get()==2&&calls.get()>stopped&&session.state.value.connected}
     }
 }
