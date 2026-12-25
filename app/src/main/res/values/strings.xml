@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Macchina Zero</string>
+    <style name="Theme.MZ" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#1F1B48</item>
+        <item name="android:navigationBarColor">#1F1B48</item>
+        <item name="android:windowBackground">#1F1B48</item>
+    </style>
+</resources>

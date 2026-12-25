@@ -1,0 +1,78 @@
+package it.mz.client.core
+
+import kotlinx.coroutines.runBlocking
+import okhttp3.Cookie
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assume.assumeTrue
+import org.jsoup.Jsoup
+import java.io.File
+import kotlin.test.*
+
+class ReaderTest {
+    private val head = """<header><div class="tools"><a id="inbox" href="/replies" data-csrf="token"></a><a class="login" href="/account"><span>reader</span><b><span data-balance>12</span></b></a></div></header>"""
+    private val story = """<article class="story" id="i20"><div class="score"><b>-2</b></div><div class="story-main"><a class="headline" href="https://example.test/article">Synthetic &amp; story</a><div class="meta"><a href="/u/reader">reader</a><a title="date">2h</a><a class="tag" href="/s/example">example</a></div><a class="discussion" href="/item/20#c21" aria-label="3 comments">3</a></div></article>"""
+    @Test fun feed() {
+        val page = HtmlParser.page("$head<main id='main'>$story</main>", "/") as FeedPage
+        val s = page.items.single() as Story
+        assertEquals(20L,s.id); assertEquals("Synthetic & story",s.title); assertEquals(-2,s.score)
+        assertEquals("https://example.test/article",s.external); assertEquals(3,s.commentCount)
+        assertEquals("reader",page.viewer?.name); assertEquals("/s/example",s.community)
+    }
+    @Test fun routes() {
+        assertEquals("/item/20#c21", Routes.native("/item/20#c21"))
+        assertEquals(21L, Routes.commentAnchor("/item/20#c21"))
+        assertNull(Routes.native("https://example.test/item/20"))
+        assertNull(Routes.native("/logout"))
+        assertNull(Routes.link("javascript:alert(1)"))
+        assertNull(Routes.link("https://user:pass@example.test"))
+        assertEquals("/search?q=a%20%26%20b",Routes.search("a & b"))
+    }
+    @Test fun nativeRichText() {
+        val blocks = HtmlParser.rich(Jsoup.parseBodyFragment("<p>Plain <strong>bold</strong> <a href='https://example.test'>link</a><a href='javascript:alert(1)'>unsafe</a></p>").body(),"/")
+        val spans = blocks.flatMap { it.spans }
+        assertTrue(spans.any { it.text.contains("bold") && it.bold })
+        assertTrue(spans.any { it.url == "https://example.test/" })
+        assertFalse(spans.any { it.url?.startsWith("javascript") == true })
+    }
+    @Test fun cookieRotationDoesNotUndoLogout() {
+        MockWebServer().use { server ->
+            val base=server.url("/")
+            val original=Cookie.parse(base,"__Host-mz-session=old; path=/; httponly")!!
+            val newer=Cookie.parse(base,"__Host-mz-session=new; path=/; httponly")!!
+            val store=MemorySessionStore().apply{write(original.toString())}
+            val foreground=SiteCookieJar(base,store)
+            val oldRequest = foreground.snapshot(base)
+            assertTrue(store.compareAndSwap(original.toString(),newer.toString()))
+            assertEquals(newer.value,foreground.loadForRequest(base).single().value)
+            foreground.acceptResponse(base,listOf(original),oldRequest.expected)
+            assertEquals(newer.value,foreground.loadForRequest(base).single().value)
+            foreground.clear()
+            foreground.acceptResponse(base,listOf(newer),oldRequest.expected)
+            assertNull(store.read())
+            assertFalse(store.compareAndSwap(newer.toString(),original.toString()))
+        }
+    }
+    @Test fun redirectNeverRequestsOtherOrigin() = runBlocking {
+        MockWebServer().use { server ->
+            val base=server.url("/")
+            val client=MzClient(base,SiteCookieJar(base,MemorySessionStore()))
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location","https://example.test/"))
+            assertFailsWith<ProtocolException>{client.load("/")}
+            assertEquals(1,server.requestCount)
+        }
+    }
+    @Test fun publicCapturedCompatibility() {
+        val dir=System.getenv("MZ_LIVE_FIXTURE_DIR")
+        assumeTrue(dir!=null)
+        val root=File(dir!!)
+        val home=HtmlParser.page(File(root,"home.html").readText(),"/") as FeedPage
+        assertTrue(home.items.size>=10)
+        val thread=HtmlParser.page(File(root,"thread.html").readText(),"/item/13032") as ThreadPage
+        assertEquals(13032L,thread.id)
+        assertTrue(thread.comments.isNotEmpty())
+        val communities=HtmlParser.page(File(root,"communities.html").readText(),"/communities") as DirectoryPage
+        assertTrue(communities.communities.isNotEmpty())
+        println("Public captured pages: ${home.items.size} stories; ${thread.comments.size} comments; ${communities.communities.size} communities")
+    }
+}

@@ -1,0 +1,1 @@
+Read and discuss stories on Macchina Zero in a native Android interface. Browse feeds, communities, search, nested comments, and sign in to use permitted existing site actions. Optional local unread-reply notifications, off by default. No tracking, mining, or external push service.
