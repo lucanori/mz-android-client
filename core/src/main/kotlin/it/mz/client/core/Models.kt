@@ -33,14 +33,14 @@ data class Comment(
 
 data class Community(val name: String, val path: String, val postCount: String?)
 data class Profile(val name: String, val description: String?, val avatar: PixelAvatar?)
-sealed interface Page { val path: String; val viewer: Viewer?; val message: String? }
+sealed interface Page { val path: String; val viewer: Viewer?; val message: String?; val chatAvailable:Boolean get()=false }
 data class FeedPage(override val path: String, override val viewer: Viewer?, val items: List<Item>, val next: String?,
-    override val message: String?, val title: String?, val profile: Profile? = null, val unreadIds: Set<Long> = emptySet()): Page
+    override val message: String?, val title: String?, val profile: Profile? = null, val unreadIds: Set<Long> = emptySet(), override val chatAvailable:Boolean=false): Page
 data class ThreadPage(override val path: String, override val viewer: Viewer?, val id: Long, val story: Story?,
     val body: List<RichBlock>, val comments: List<Comment>, val count: Int?, val reply: CommentTarget?,
-    val closed: Boolean, override val message: String?): Page
+    val closed: Boolean, override val message: String?, override val chatAvailable:Boolean=false): Page
 data class DirectoryPage(override val path: String, override val viewer: Viewer?, val communities: List<Community>,
-    val next: String?, override val message: String?): Page
+    val next: String?, override val message: String?, override val chatAvailable:Boolean=false): Page
 
 enum class VoteAction(val value: String) { Up("up"), Down("down"), Undo("undo"), Save("save") }
 class ProtocolException(message: String): Exception(message)

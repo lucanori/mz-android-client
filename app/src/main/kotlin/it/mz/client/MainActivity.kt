@@ -55,6 +55,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import it.mz.client.core.*
 
@@ -97,7 +100,7 @@ private fun share(context: Context,url: String) {
     Image(bitmap=ImageBitmap.imageResource(id),contentDescription=description,modifier=modifier,
         contentScale=if(stretch)ContentScale.FillBounds else ContentScale.Fit,filterQuality=FilterQuality.None)
 }
-@Composable private fun Avatar(author:Author?) {
+@Composable internal fun Avatar(author:Author?) {
     val artwork=author?.avatar
     if(artwork!=null) {
         val image=remember(artwork) { Bitmap.createBitmap(artwork.argb.toIntArray(),16,16,Bitmap.Config.ARGB_8888).asImageBitmap() }
@@ -114,6 +117,17 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     val state by model.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
     var login by remember { mutableStateOf(false) }
+    var enteredChatActor by remember { mutableStateOf<String?>(null) }
+    val chatOpen=enteredChatActor!=null&&enteredChatActor==state.viewer?.name
+    LaunchedEffect(state.viewer?.name,enteredChatActor){if(enteredChatActor!=null&&!chatOpen)enteredChatActor=null}
+    val lifecycleOwner=LocalLifecycleOwner.current
+    var activityChecked by remember{mutableLongStateOf(-1L)}
+    LaunchedEffect(state.chatActivityEpoch,chatOpen,lifecycleOwner) {
+        val epoch=state.chatActivityEpoch
+        if(!chatOpen&&epoch>0)lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if(activityChecked!=epoch){activityChecked=epoch;model.checkChatActivity(epoch)}
+        }
+    }
     var confirmation by remember { mutableStateOf<ConfirmVote?>(null) }
     var reply by remember { mutableStateOf<CommentTarget?>(null) }
     var submittedComment by remember { mutableStateOf(false) }
@@ -123,13 +137,18 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         else if(vote==VoteAction.Save || vote==VoteAction.Undo) model.vote(item,vote)
         else confirmation=ConfirmVote(item,vote)
     }
-    BackHandler(enabled=state.canBack || state.working) { model.back() }
+    BackHandler(enabled=!chatOpen&&(state.canBack || state.working)) { model.back() }
+    val chatActor=state.viewer?.name
+    if(chatOpen&&chatActor!=null) {
+        ChatScreen(chatActor,onClose={enteredChatActor=null;model.refresh()},link={openBrowser(context,it)})
+        return
+    }
     LaunchedEffect(state.notice,state.working) {
         if(submittedComment && !state.working && state.notice?.startsWith("Comment sent.")==true) { reply=null;submittedComment=false }
     }
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Masthead(state,model,login={login=true},open={link(it)})
+            Masthead(state,model,login={login=true},open={link(it)},openChat={if(state.viewer==null)login=true else enteredChatActor=state.viewer?.name})
             if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
             if(state.working) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -165,7 +184,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     }
 }
 
-@Composable private fun Masthead(state:ReaderState,model:MzViewModel,login:()->Unit,open:(String)->Unit) {
+@Composable private fun Masthead(state:ReaderState,model:MzViewModel,login:()->Unit,open:(String)->Unit,openChat:()->Unit) {
     var accountMenu by remember { mutableStateOf(false) }
     val context=LocalContext.current
     val notificationSettings=remember(context){NotificationSettings(context)}
@@ -185,6 +204,12 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                         Pixel(R.drawable.mz_logo,"Macchina Zero",Modifier.fillMaxWidth().height(24.dp))
                         Text("News & discussion from Italy",color=Color(0xFFE3DDFA),fontFamily=FontFamily.Monospace,fontSize=11.sp,maxLines=2)
                     }
+                }
+                if(state.page?.chatAvailable==true) Box {
+                    IconButton(onClick=openChat,enabled=!state.working&&!state.loading&&!state.refreshing,modifier=Modifier.semantics{contentDescription=if(state.chatActive)"Home chat, active" else "Home chat"}) {
+                        Pixel(R.drawable.mz_chat,null,Modifier.size(28.dp))
+                    }
+                    if(state.chatActive)Box(Modifier.align(Alignment.TopEnd).padding(top=7.dp,end=5.dp).size(8.dp).background(Color(0xFF9CEDDB),androidx.compose.foundation.shape.CircleShape))
                 }
                 Box {
                     TextButton(onClick={if(state.viewer==null)login() else accountMenu=true},enabled=!state.working,
@@ -407,7 +432,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         }
     }
 }
-@Composable private fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier) {
+@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier) {
     val colors=MaterialTheme.colorScheme
     Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
         for(block in blocks) {

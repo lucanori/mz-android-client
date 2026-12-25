@@ -12,13 +12,14 @@ Download the signed APK and its SHA-256 checksum from [Releases](https://github.
 - Nested comments, text formatting and safe links, native profile and signed-in feed views.
 - Existing-account sign-in using an access key, sign-out, server-authorized voting, bookmarks and named replies. Cost-bearing actions require explicit confirmation.
 - Opt-in local unread-reply notifications. Off by default. When enabled, one best-effort WorkManager check every 15 minutes, with connected network and battery-not-low constraints, a 12-second deadline and only the first unread page. No retry bursts, background service, push provider, mining or automatic read receipts. Android may delay the check under Doze and battery policy. If several replies arrive at once, one generic notification opens the inbox; older unread replies remain accessible by opening the inbox. Notification content is hidden on the lock screen.
+- Native Home chat (since 0.2): enter the authenticated room to read history, explicitly join for 1 streetcred for eight hours, and send messages. Long messages cost 3 streetcred and require a separate confirmation; no automatic renewal or mutation retry. The small Home chat dot reflects the site's public **activity** bit, not unread messages. It is sampled only when a fresh Home page is visible, never periodically outside chat. Chat reads use the site's cursor protocol only while the chat screen is foreground/RESUMED; leaving or backgrounding cancels in-flight calls and closes the chat connection pool, with no background chat job or socket. The transcript is memory-only. Existing reply notifications remain optional and separate.
 - System light/dark theme, original site's pixel art, and standard Android controls.
 
 The app reads the actual site's HTML and submits its existing authenticated forms, rather than inventing an API or embedding a browser. External links open in your chosen browser. The access key is not stored; the session cookie is encrypted using Android Keystore and local account state is not backed up. No telemetry or third-party notification service.
 
-## Scope of the first release
+## Current scope
 
-This is an initial implementation, not a feature-complete replacement for the site or the iOS app. Story submission, anonymous replies, reactions, chat, mining, account registration/recovery/editing and moderation are not yet native workflows. Use the website for these actions. There is no permanent offline cache or instant push. Server-side restrictions, posting policy, and rate limits always apply.
+This is not yet a feature-complete replacement for the site or the iOS app. Story submission, anonymous replies, reactions, mining, account registration/recovery/editing and moderation are not yet native workflows. Home chat currently supports reading, history, joining and sending; chat reactions, threaded mention references, news announcements, mute-management and chat moderation/votes remain on the website. Current server-muted users are not rendered. Anyone in the room can save a copy; the app does not persist the transcript. Use the website for these actions. There is no permanent offline cache or instant push. Server-side restrictions, posting policy, and rate limits always apply.
 
 ## Build from source
 

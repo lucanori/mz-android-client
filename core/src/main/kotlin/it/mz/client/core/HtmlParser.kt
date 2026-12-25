@@ -40,6 +40,7 @@ object HtmlParser {
 
     private val pixelRun = Regex("M(\\d+) (\\d+)h(\\d+)")
     private val pixelColour = Regex("#[0-9a-fA-F]{6}")
+    fun pixelAvatar(html:String):PixelAvatar?=avatar(Jsoup.parseBodyFragment(html).body())
     private fun avatar(parent: Element?): PixelAvatar? {
         val svg = parent?.selectFirst("svg.avatar[viewBox='0 0 16 16']") ?: return null
         val pixels = IntArray(256)
@@ -136,6 +137,7 @@ object HtmlParser {
         val doc = document(html)
         val main = doc.selectFirst("main#main") ?: throw ProtocolException("Page structure changed or reading is unavailable.")
         val viewer = viewer(doc)
+        val chatAvailable=doc.select("header a.chat-link[href=/chat]").size==1
         // A posting-rules page is deliberately not auto-accepted.
         if (main.selectFirst("form[action='/account/comments']") != null) throw ProtocolException("Review the posting rules on macchinazero.com before continuing.")
         if (Routes.storyId(path) != null) {
@@ -151,7 +153,7 @@ object HtmlParser {
             val composer = main.selectFirst(".thread-compose")
             return ThreadPage(path, viewer, id, story, lead.selectFirst("div.body")?.let { rich(it, path) }.orEmpty(), unique,
                 count(main.selectFirst(".thread-tabs h2")), reply(composer?.selectFirst("form[action=/comment]"), id, id, viewer),
-                composer?.text()?.contains("This discussion is closed.") == true, notice(doc))
+                composer?.text()?.contains("This discussion is closed.") == true, notice(doc),chatAvailable)
         }
         val next = main.select(".pager a").firstOrNull { it.text().startsWith("More", ignoreCase = true) }?.attr("href")?.let { Routes.native(it, path) }
         if (Routes.isDirectory(path)) {
@@ -161,7 +163,7 @@ object HtmlParser {
                 val name = text(node.selectFirst("span")) ?: uri.substringAfter("/s/")
                 Community(name, uri, text(node.selectFirst("small")))
             }
-            return DirectoryPage(path, viewer, entries, next, if (entries.isEmpty()) notice(doc) else null)
+            return DirectoryPage(path, viewer, entries, next, if (entries.isEmpty()) notice(doc) else null,chatAvailable)
         }
         val profile = main.selectFirst(".bar.profile")?.let { p ->
             text(p.selectFirst("h1 span"))?.let { Profile(it, text(p.selectFirst(".bio")), avatar(p)) }
@@ -173,7 +175,7 @@ object HtmlParser {
             throw ProtocolException("This page has no recognizable stories or comments.")
         val title = text(main.selectFirst(".bar h1, h1.visually-hidden")) ?: text(doc.selectFirst("header .community-name"))
         val unread=if(Inbox.validUnreadPath(path)) Inbox.parse(html,path).ids else emptySet()
-        return FeedPage(path, viewer, items, next, message, title, profile, unread)
+        return FeedPage(path, viewer, items, next, message, title, profile, unread,chatAvailable)
     }
 
     /** Convert the site's safe rendered body to native text blocks, never HTML. */

@@ -1,6 +1,10 @@
 package it.mz.client.core
 
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Cookie
@@ -76,11 +80,13 @@ class SiteCookieJar internal constructor(private val base: HttpUrl, private val 
 
 /** A bounded native HTTP client for the site's own documented HTML/forms.
  * No redirects to third parties, implicit POST replay, web view or fake API. */
-class MzClient internal constructor(private val base: HttpUrl, private val cookies: SiteCookieJar, transport: OkHttpClient? = null) {
+class MzClient internal constructor(private val base: HttpUrl, private val cookies: SiteCookieJar, transport: OkHttpClient? = null):ChatTransport {
+    private object PublicActivityRequest {}
     constructor(store: SessionStore): this("${Routes.SITE}/".toHttpUrl(), SiteCookieJar("${Routes.SITE}/".toHttpUrl(), store))
     private val http = (transport ?: OkHttpClient()).newBuilder().cookieJar(CookieJar.NO_COOKIES)
         .addNetworkInterceptor { chain ->
             val request = chain.request()
+            if(request.tag(PublicActivityRequest::class.java)!=null) return@addNetworkInterceptor chain.proceed(request.newBuilder().removeHeader("Cookie").build())
             val before = cookies.snapshot(request.url)
             val outgoing = request.newBuilder().removeHeader("Cookie").apply {
                 if (before.header.isNotEmpty()) header("Cookie", before.header)
@@ -92,7 +98,7 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
     /** The isolated notification client releases idle sockets and executor after its single check. */
-    fun close() {
+    override fun close() {
         http.dispatcher.cancelAll()
         http.connectionPool.evictAll()
         http.dispatcher.executorService.shutdown()
@@ -135,7 +141,7 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
             }
         })
     }
-    private fun request(url: HttpUrl) = Request.Builder().url(url).header("User-Agent", "mz-android-client/0.1.0 (+https://github.com/lucanori/mz-android-client)")
+    private fun request(url: HttpUrl) = Request.Builder().url(url).header("User-Agent", "mz-android-client/0.2.0 (+https://github.com/lucanori/mz-android-client)")
         .header("Accept", "text/html, text/plain;q=0.8")
     private fun redirect(wire: Wire): HttpUrl = wire.headers["Location"]?.let { wire.url.resolve(it) }?.takeIf(::sameOrigin)
         ?: throw ProtocolException("The site redirected outside the allowed origin or without a location.")
@@ -178,6 +184,27 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
             cookies.clear()
         }
         return page
+    }
+
+    /** Optional, credential-free snapshot only on an explicit Home fetch. Never a presence poll. */
+    suspend fun chatActivity():Boolean = withTimeoutOrNull(5_000) {
+        val wire=send(request(safePath("/miniere/queues")).tag(PublicActivityRequest::class.java,PublicActivityRequest).get().build())
+        wire.status==200&&wire.headers["X-Chat-Active"]=="1"
+    }?:false
+
+    override suspend fun enter(actor:String):ChatTerms=withTimeout(10_000) {
+        val wire=get("/chat")
+        val landing=Routes.relative(wire.url)
+        if(landing.startsWith("/login"))throw SiteException(401,"Sign in to join Home chat.")
+        if(landing!="/chat")throw ProtocolException("Home chat is unavailable or posting rules must be accepted on the website.")
+        withContext(Dispatchers.Default){ChatProtocol.terms(wire.body,actor)}
+    }
+    override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage=withTimeout(10_000) {
+        ChatProtocol.validate(terms,action,cursor,revision)
+        val wire=post("/chat/sync",listOf("csrf" to terms.csrf,"revision" to revision,"cursor" to cursor)+action.fields())
+        if(wire.status!=200)throw refusal(wire)
+        if(wire.headers["Content-Type"]?.startsWith("application/json")!=true)throw ProtocolException("Chat response unavailable.")
+        withContext(Dispatchers.Default){ChatProtocol.parse(wire.body)}
     }
 
     /** Background-only read; never acknowledges or mutates replies. */

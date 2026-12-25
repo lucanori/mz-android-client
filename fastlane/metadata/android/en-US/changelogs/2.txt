@@ -1,0 +1,1 @@
+Native Home chat: read and load history, explicit timed chat pass, confirmed messages, current-room activity indicator and no chat background polling.

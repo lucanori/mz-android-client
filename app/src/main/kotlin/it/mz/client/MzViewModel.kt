@@ -15,7 +15,7 @@ data class ReaderState(
     val path: String = "/", val page: Page? = null, val viewer: Viewer? = null,
     val loading: Boolean = false, val refreshing: Boolean = false, val loadingMore: Boolean = false,
     val working: Boolean = false, val error: String? = null, val notice: String? = null,
-    val canBack: Boolean = false, val refreshNeeded: Boolean = false,
+    val canBack: Boolean = false, val refreshNeeded: Boolean = false,val chatActive:Boolean=false,val chatActivityEpoch:Long=0,
 )
 class MzViewModel(application: Application): AndroidViewModel(application) {
     private val client = MzClient(EncryptedSessionStore(application))
@@ -25,6 +25,7 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
     private val history = ArrayDeque<Pair<String,Page?>>()
     private var read: Job? = null
     private var generation = 0L
+    private var activityCheckedEpoch = -1L
     private val usedPages = mutableSetOf<String>()
     init { load("/", false) }
 
@@ -61,7 +62,7 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
         val page = previous.second
         // Never restore another account's previously cached page.
         if (page != null && page.viewer?.name == _state.value.viewer?.name) {
-            update { it.copy(path = previous.first,page = page,loading = false,refreshing = false,loadingMore = false,error = null,notice = null,canBack = history.isNotEmpty(),refreshNeeded = false) }
+            update { it.copy(path = previous.first,page = page,loading = false,refreshing = false,loadingMore = false,error = null,notice = null,canBack = history.isNotEmpty(),refreshNeeded = false,chatActive=false,chatActivityEpoch=0) }
         } else load(previous.first,false)
         return true
     }
@@ -73,13 +74,14 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
         read?.cancel()
         usedPages.clear();usedPages += path.substringBefore('#')
         update { s -> s.copy(path=path,page=if(preserve)s.page else null,loading=!preserve,refreshing=preserve,
-            loadingMore=false,error=null,notice=null,canBack=history.isNotEmpty()) }
+            loadingMore=false,error=null,notice=null,canBack=history.isNotEmpty(),chatActive=false,chatActivityEpoch=0) }
         read = viewModelScope.launch {
             try {
                 val page = client.load(path)
                 if (mine != generation) return@launch
                 freshIdentity(page)
-                update { it.copy(page=page,viewer=page.viewer,loading=false,refreshing=false,canBack=history.isNotEmpty(),refreshNeeded=false) }
+                update { it.copy(page=page,viewer=page.viewer,loading=false,refreshing=false,canBack=history.isNotEmpty(),refreshNeeded=false,
+                    chatActivityEpoch=if(path=="/"&&page.chatAvailable)mine else 0) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 if (mine != generation) return@launch
@@ -89,6 +91,13 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
                 } else update { it.copy(loading=false,refreshing=false,error=error(e),refreshNeeded=true) }
             }
         }
+    }
+    /** Called only by the visible Home composition once per fresh page epoch. */
+    suspend fun checkChatActivity(epoch:Long) {
+        if(epoch!=generation||_state.value.path!="/"||_state.value.chatActivityEpoch!=epoch||activityCheckedEpoch==epoch)return
+        activityCheckedEpoch=epoch
+        val active=try{client.chatActivity()}catch(e:CancellationException){throw e}catch(_:Exception){false}
+        if(epoch==generation&&_state.value.chatActivityEpoch==epoch)update{it.copy(chatActive=active)}
     }
     fun more() {
         val before = _state.value
