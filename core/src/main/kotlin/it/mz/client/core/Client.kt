@@ -4,6 +4,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
@@ -97,11 +98,16 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
         }
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .connectTimeout(12, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS).build()
-    /** The isolated notification client releases idle sockets and executor after its single check. */
-    override fun close() {
-        http.dispatcher.cancelAll()
-        http.connectionPool.evictAll()
-        http.dispatcher.executorService.shutdown()
+    /** Cancellation and TLS socket shutdown may perform network I/O on Android.
+     * Complete only this finite resource cleanup even if the caller is cancelled;
+     * never perform close/eviction on the UI thread or start another request. */
+    override suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
+        try {
+            http.dispatcher.cancelAll()
+            http.connectionPool.evictAll()
+        } finally {
+            http.dispatcher.executorService.shutdown()
+        }
     }
     private val origin = "${base.scheme}://${base.host}" + if ((base.scheme == "https" && base.port == 443) || (base.scheme == "http" && base.port == 80)) "" else ":${base.port}"
     private data class Wire(val status: Int, val headers: Headers, val body: String, val url: HttpUrl)

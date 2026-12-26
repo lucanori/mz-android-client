@@ -41,7 +41,7 @@ class ChatSmokeTest {
                     val line=ChatLine("100-1","fixture","Synthetic room message",listOf(RichBlock(listOf(RichSpan("Synthetic room message")))),List(6){0},null,false,false)
                     return ChatPage(100,pass,11,2,"100-1","100-1","revision","100-1",false,false,listOf(line),emptyMap(),emptySet())
                 }
-                override fun close(){closed.set(true)}
+                override suspend fun close(){closed.set(true)}
             }
         },pollMillis=10_000)
         compose.setContent {
@@ -85,7 +85,7 @@ class ChatSmokeTest {
                     calls.incrementAndGet()
                     return ChatPage(100,0,12,1,"100-1","100-1","fixture","100-1",false,false,emptyList(),emptyMap(),emptySet())
                 }
-                override fun close(){closed.incrementAndGet()}
+                override suspend fun close(){closed.incrementAndGet()}
             }
         },pollMillis=100)
         compose.setContent { MzTheme { ChatScreen("fixture",onClose={},link={},sessionOverride=session) } }
@@ -110,7 +110,7 @@ class ChatSmokeTest {
                     val line=ChatLine("100-1","fixture","Synthetic room message",listOf(RichBlock(listOf(RichSpan("Synthetic room message")))),List(6){0},null,false,false)
                     return ChatPage(100,0,12,1,"100-1","100-1","fixture","100-1",false,false,listOf(line),emptyMap(),emptySet())
                 }
-                override fun close(){closed.incrementAndGet()}
+                override suspend fun close(){closed.incrementAndGet()}
             }
         },pollMillis=10_000)
         compose.setContent {
@@ -147,7 +147,7 @@ class ChatSmokeTest {
                     calls.incrementAndGet()
                     try {awaitCancellation()} finally {canceled.set(true)}
                 }
-                override fun close(){closed.incrementAndGet()}
+                override suspend fun close(){closed.incrementAndGet()}
             }
         },pollMillis=100)
         compose.setContent {
@@ -176,7 +176,7 @@ class ChatSmokeTest {
                 override suspend fun enter(actor:String)=ChatTerms(actor,"fixture-token",1,8,480,1600,3)
                 override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String)=
                     ChatPage(100,0,12,1,"100-1","100-1","fixture","100-1",false,false,emptyList(),emptyMap(),emptySet())
-                override fun close(){closed.incrementAndGet()}
+                override suspend fun close(){closed.incrementAndGet()}
             }
         },pollMillis=10_000)
         compose.setContent {

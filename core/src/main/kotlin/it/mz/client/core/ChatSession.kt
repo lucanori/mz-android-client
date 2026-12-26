@@ -1,6 +1,9 @@
 package it.mz.client.core
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -11,7 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 interface ChatTransport {
     suspend fun enter(actor:String):ChatTerms
     suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage
-    fun close()
+    suspend fun close()
 }
 
 data class ChatState(
@@ -144,11 +147,16 @@ class ChatSession(private val create:()->ChatTransport,private val pollMillis:Lo
             // An action may have reached the server just before foreground cancellation.
             // Never replay it. Keep a paid nonce only for the exact unchanged text.
             val possible=inFlight is ChatAction.Send||inFlight is ChatAction.Join
-            queue=null
             channel.cancel()
-            try { transport?.close() } finally {
-                update{it.copy(running=false,connected=false,busy=false,terms=null,log=ChatLog(),
-                    uncertain=it.uncertain||possible,error=if(possible)"No confirmation received. Check the room before retrying." else it.error)}
+            // Clear conversation before cleanup and reject any new action. Retain
+            // ownership (and running=true, suppressing reconnect) until the
+            // cancelled transport has actually been closed.
+            update{it.copy(connected=false,busy=false,terms=null,log=ChatLog(),
+                uncertain=it.uncertain||possible,error=if(possible)"No confirmation received. Check the room before retrying." else it.error)}
+            try { withContext(NonCancellable + Dispatchers.IO) { transport?.close() } }
+            finally {
+                queue=null
+                update{it.copy(running=false)}
             }
         }
     }

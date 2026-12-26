@@ -100,7 +100,7 @@ class ChatTest {
                     if(count>1)blocked.await()
                     return ChatProtocol.parse(json())
                 }
-                override fun close(){closed.complete(Unit)}
+                override suspend fun close(){closed.complete(Unit)}
             }
         },pollMillis=20)
         assertFalse(session.state.value.running);assertFalse(session.join(1));assertEquals(0,count)
@@ -123,7 +123,7 @@ class ChatTest {
                     if(action is ChatAction.Send)throw java.io.IOException("synthetic delivery unknown")
                     return ChatProtocol.parse(json(pass=if(action is ChatAction.Join||cursor.isNotEmpty())1000 else 0))
                 }
-                override fun close(){}
+                override suspend fun close(){}
             }
         },pollMillis=1000)
         val job=launch{session.run("reader")}
@@ -154,7 +154,7 @@ class ChatTest {
                     if(count>1)throw SiteException(403,"Room revoked.",60)
                     return ChatProtocol.parse(json(lines="[${line("100-2")}]"))
                 }
-                override fun close(){closed=true}
+                override suspend fun close(){closed=true}
             }
         },pollMillis=30)
         val job=launch{session.run("reader")}
@@ -179,7 +179,7 @@ class ChatTest {
                     if(action is ChatAction.Send)blocked.await()
                     return ChatProtocol.parse(json(pass=1000))
                 }
-                override fun close(){closed++}
+                override suspend fun close(){closed++}
             }
         },pollMillis=10_000)
         val firstJob=launch{session.run("reader")}
@@ -213,7 +213,7 @@ class ChatTest {
                     if(action is ChatAction.Send&&failNextSend)throw java.io.IOException("Inline receipt lost")
                     return ChatProtocol.parse(json(pass=if(joined)1000 else 0))
                 }
-                override fun close(){}
+                override suspend fun close(){}
             }
         },pollMillis=10_000)
         val job=launch(Dispatchers.Unconfined){session.run("reader")}
@@ -260,6 +260,40 @@ class ChatTest {
                 assertEquals(2,server.requestCount)
             } finally {job.cancelAndJoin()}
         }
+    }
+
+    @Test fun cancelledForegroundAwaitsCleanupOffOwnerThread():Unit=runBlocking {
+        val ownerThread=Thread.currentThread()
+        val reading=CompletableDeferred<Unit>()
+        val closing=CompletableDeferred<Thread>()
+        val finish=CompletableDeferred<Unit>()
+        val session=ChatSession({object:ChatTransport {
+            override suspend fun enter(actor:String)=terms
+            override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage {
+                reading.complete(Unit)
+                awaitCancellation()
+            }
+            override suspend fun close() {
+                currentCoroutineContext().ensureActive()
+                closing.complete(Thread.currentThread())
+                finish.await()
+            }
+        }})
+        val job=launch{session.run("reader")}
+        try {
+            withTimeout(1000){reading.await()}
+            job.cancel()
+            val cleanupThread=withTimeout(1000){closing.await()}
+            assertNotSame(ownerThread,cleanupThread)
+            assertTrue(session.state.value.running) // owner not released during cleanup
+            assertFalse(session.state.value.connected)
+            assertTrue(session.state.value.log.lines.isEmpty())
+            assertFalse(session.join(1));assertFalse(job.isCompleted)
+        } finally {
+            finish.complete(Unit)
+            withTimeout(1000){job.cancelAndJoin()}
+        }
+        assertFalse(session.state.value.running)
     }
 
 }
