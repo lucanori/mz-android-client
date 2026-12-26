@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -155,7 +156,10 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
             // Approximate the mobile website's responsive gap in physical-phone dp:
             // 14dp on narrow phones, growing to 23dp at the 412dp reference width.
             val tabGap=(14f+(maxWidth.value-360f)*9f/52f).coerceIn(14f,23f).dp
-            val menuWidth=(maxWidth-20.dp).coerceIn(260.dp,490.dp)
+            // A native popup cannot exceed the actual window, even if a parent
+            // is measured wider (e.g. split screen or a synthetic test viewport).
+            val windowWidth=LocalConfiguration.current.screenWidthDp.dp
+            val menuWidth=(minOf(maxWidth,windowWidth)-20.dp).coerceIn(0.dp,490.dp)
             Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(tabGap)) {
                 if(state.canBack) HeaderAction("Back",enabled,back){HeaderText("‹",Sun)}

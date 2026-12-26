@@ -1,6 +1,7 @@
 package it.mz.client
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -106,10 +107,16 @@ class MastheadSmokeTest {
 
     @Test fun communitiesMenuUsesPhoneWidthAndRealDestinations() {
         val paths=mutableListOf<String>()
-        compose.setContent{MzTheme{Box(Modifier.requiredWidth(360.dp)){Masthead(state(),login={},navigate={paths+=it},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})}}}
+        var actualWindow=0f
+        compose.setContent{MzTheme{BoxWithConstraints{
+            SideEffect{actualWindow=maxWidth.value}
+            Box(Modifier.requiredWidth(360.dp)){Masthead(state(),login={},navigate={paths+=it},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})}
+        }}}
         compose.onNodeWithText("Communities").performClick()
         val menu=compose.onNodeWithTag("mz-community-menu").getUnclippedBoundsInRoot()
-        assertTrue((menu.right-menu.left).value in 335f..345f)
+        val expected=minOf(360f,actualWindow)-20f
+        val measured=(menu.right-menu.left).value
+        assertTrue("Actual native menu width ${measured}dp; expected ${expected}dp within ${actualWindow}dp window",kotlin.math.abs(measured-expected)<=5f)
         compose.onNodeWithText("Main feed").assertIsDisplayed()
         compose.onNodeWithText("All subscriptions").assertIsDisplayed()
         compose.onNodeWithText("Following").performClick()
