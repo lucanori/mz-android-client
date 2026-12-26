@@ -3,7 +3,9 @@ package it.mz.client.core
 /** Values are the server's visible HTML representation, not an invented API. */
 data class PixelAvatar(val argb: List<Int>) { init { require(argb.size == 256) } }
 data class Author(val name: String, val path: String? = null, val avatar: PixelAvatar? = null, val moderator: Boolean = false)
-data class Viewer(val name: String, val csrf: String, val balance: Int?, val avatar: PixelAvatar? = null)
+data class HeaderCommunity(val name:String,val path:String)
+data class Viewer(val name: String, val csrf: String, val balance: Int?, val avatar: PixelAvatar? = null,
+    val unreadReplies:Boolean=false,val subscriptions:List<HeaderCommunity> = emptyList())
 data class Controls(val up: Boolean = false, val downCost: Int? = null, val undo: Boolean = false, val canSave: Boolean = false, val saved: Boolean = false)
 data class RichSpan(val text: String, val bold: Boolean = false, val italic: Boolean = false, val code: Boolean = false, val url: String? = null)
 data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph) {

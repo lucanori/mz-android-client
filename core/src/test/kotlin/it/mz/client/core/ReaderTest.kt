@@ -75,4 +75,17 @@ class ReaderTest {
         assertTrue(communities.communities.isNotEmpty())
         println("Public captured pages: ${home.items.size} stories; ${thread.comments.size} comments; ${communities.communities.size} communities")
     }
+    @Test fun headerUsesOnlyActualSignedInMetadata() {
+        val html="""<header><nav><div class="tabs"><details class="community-menu"><div class="subscriptions">
+            <a href="/s/alpha">s/alpha</a><a href="/s/alpha">duplicate</a><a href="https://other.invalid/s/secret">foreign</a>
+            <a href="/submit">write</a><a href="/s/alpha?token=bad">query</a><a href="/s/beta">s/beta</a>
+            </div></details></div><div class="tools"><a id="inbox" href="/replies" data-csrf="synthetic" class="unread"></a>
+            <a class="login" href="/account"><span>fixture</span><b data-balance>1234567</b></a></div></nav></header>""".trimIndent()
+        val viewer=HtmlParser.viewer(html)!!
+        assertEquals("fixture",viewer.name);assertEquals(1234567,viewer.balance);assertTrue(viewer.unreadReplies)
+        assertEquals(listOf(HeaderCommunity("s/alpha","/s/alpha"),HeaderCommunity("s/beta","/s/beta")),viewer.subscriptions)
+        assertFalse(HtmlParser.viewer(html.replace("class=\"unread\"", ""))!!.unreadReplies)
+        assertNull(HtmlParser.viewer(html.replace("href=\"/account\"", "href=\"/login\"")))
+    }
+
 }

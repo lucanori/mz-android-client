@@ -35,7 +35,13 @@ object HtmlParser {
         val login = tools.selectFirst("a.login[href^=/u/], a.login[href=/account]") ?: return null
         val name = text(login.children().firstOrNull { it.tagName() == "span" }) ?: return null
         val csrf = token(tools.selectFirst("#inbox[data-csrf]")?.attr("data-csrf")) ?: return null
-        return Viewer(name, csrf, tools.selectFirst("[data-balance]")?.text()?.toIntOrNull(), avatar(login))
+        val subscriptions=doc.select("header .community-menu .subscriptions a[href]").mapNotNull{a->
+            val path=Routes.native(a.attr("href"))?.takeIf{Routes.isCommunity(it)&&it==it.substringBefore('?').substringBefore('#')} ?: return@mapNotNull null
+            val label=text(a)?.takeIf{it.length<=100} ?: return@mapNotNull null
+            HeaderCommunity(label,path)
+        }.distinctBy{it.path}.take(100)
+        return Viewer(name, csrf, tools.selectFirst("[data-balance]")?.text()?.toIntOrNull(), avatar(login),
+            tools.selectFirst("#inbox.unread[href=/replies]")!=null,subscriptions)
     }
 
     private val pixelRun = Regex("M(\\d+) (\\d+)h(\\d+)")

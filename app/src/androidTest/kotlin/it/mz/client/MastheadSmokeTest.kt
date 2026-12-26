@@ -1,0 +1,111 @@
+package it.mz.client
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import it.mz.client.core.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.ZonedDateTime
+
+@RunWith(AndroidJUnit4::class)
+class MastheadSmokeTest {
+    @get:Rule val compose=createComposeRule()
+    private val viewer=Viewer("fixturelongname16","synthetic",1234567,PixelAvatar(List(256){0xff8877bb.toInt()}),true,
+        listOf(HeaderCommunity("s/synthetic","/s/synthetic")))
+    private fun state(viewer:Viewer?=this.viewer,path:String="/",chat:Boolean=true)=ReaderState(path=path,viewer=viewer,
+        page=FeedPage(path,viewer,emptyList(),null,null,"Fixture",chatAvailable=chat),chatActive=chat)
+
+    @Test fun compactThreeRowsKeepEveryControlAtPhoneWidths() {
+        var width by mutableIntStateOf(360)
+        compose.setContent {
+            MzTheme { Box(Modifier.requiredWidth(width.dp)) {Masthead(state(),login={},navigate={},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})} }
+        }
+        for(px in listOf(360,412,430)) {
+            compose.runOnIdle{width=px}
+            val header=compose.onNodeWithTag("mz-header").getUnclippedBoundsInRoot()
+            val mast=compose.onNodeWithTag("mz-mast").getUnclippedBoundsInRoot()
+            val tools=compose.onNodeWithTag("mz-tools").getUnclippedBoundsInRoot()
+            val tabs=compose.onNodeWithTag("mz-tabs").getUnclippedBoundsInRoot()
+            assertEquals(px.toFloat(),(header.right-header.left).value,1f)
+            assertEquals(66f,(mast.bottom-mast.top).value,1f)
+            assertEquals(39f,(tools.bottom-tools.top).value,2f)
+            assertEquals(39f,(tabs.bottom-tabs.top).value,2f)
+            assertEquals(mast.bottom.value,tools.top.value,1f)
+            assertEquals(tools.bottom.value,tabs.top.value,1f)
+            assertTrue((header.bottom-header.top).value<=150f)
+            val account=compose.onNodeWithTag("mz-account").getUnclippedBoundsInRoot()
+            val inbox=compose.onNodeWithTag("mz-inbox").getUnclippedBoundsInRoot()
+            val name=compose.onNodeWithTag("mz-account-name",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            val balance=compose.onNodeWithTag("mz-balance",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            assertTrue(account.left.value>=inbox.right.value-1f)
+            assertTrue(name.right.value<=balance.left.value+1f)
+            assertTrue(balance.right.value<=account.right.value+1f)
+            assertTrue((balance.right-balance.left).value>=35f)
+            val subtitle=compose.onNodeWithTag("mz-subtitle",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            assertTrue((subtitle.bottom-subtitle.top).value<16f)
+            for(tag in listOf("mz-miniere","mz-chat","mz-search","mz-submit","mz-inbox","mz-account","mz-theme")) compose.onNodeWithTag(tag).assertHasClickAction()
+        }
+    }
+
+    @Test fun signedInHeaderMatchesNativeAndExternalDestinations() {
+        val navigations=mutableListOf<String>();val external=mutableListOf<String>();var chat=0;var login=0
+        var theme by mutableStateOf(ThemeMode.System)
+        var current by mutableStateOf(state())
+        compose.setContent {
+            MzTheme(theme) { Masthead(current,login={login++},navigate={navigations+=it},back={},logout={error("Unexpected logout")},open={external+=it},openChat={chat++},theme=theme,onTheme={theme=it}) }
+        }
+        compose.onNodeWithContentDescription("Macchina Zero home").performClick()
+        compose.onNodeWithTag("mz-chat").performTouchInput{click(center)}
+        compose.onNodeWithTag("mz-search").performTouchInput{click(center)}
+        compose.onNodeWithTag("mz-inbox").performTouchInput{click(center)}
+        compose.onNodeWithContentDescription("Play Miniere on website").performClick()
+        compose.onNodeWithContentDescription("Submit on website").performClick()
+        compose.onNodeWithText("Top").assertIsSelected()
+        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithText("Communities").performClick()
+        compose.onNodeWithText("s/synthetic").performClick()
+        compose.onNodeWithTag("mz-account").performClick()
+        compose.onNodeWithText("1234567 streetcred").assertExists()
+        compose.onNodeWithText("My profile").performClick()
+        compose.onNodeWithContentDescription("Theme: System").performClick()
+        compose.onNodeWithText("Dark").performClick()
+        compose.onNodeWithContentDescription("Theme: Dark").assertExists()
+        compose.runOnIdle {
+            assertEquals(listOf("/","/search",Inbox.UNREAD_PATH,"/new","/s/synthetic"),navigations)
+            assertEquals(listOf(Routes.SITE+"/miniere",Routes.SITE+"/submit","/u/${viewer.name}"),external)
+            assertEquals(1,chat);assertEquals(0,login);assertEquals(ThemeMode.Dark,theme)
+            current=state(viewer,path="/s/synthetic",chat=false)
+        }
+        compose.onNodeWithTag("mz-chat").assertDoesNotExist()
+        compose.onNodeWithText("Top").assertIsSelected()
+        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithContentDescription("Submit on website").performClick()
+        compose.runOnIdle {
+            assertEquals("/s/synthetic?show=new",navigations.last())
+            assertEquals(Routes.SITE+"/s/synthetic/submit",external.last())
+            current=state(null)
+        }
+        compose.onNodeWithTag("mz-inbox").assertDoesNotExist()
+        compose.onNodeWithTag("mz-account").performClick()
+        compose.onNodeWithText("Communities").performClick()
+        compose.runOnIdle {assertEquals(1,login);assertEquals("/communities",navigations.last())}
+    }
+
+    @Test fun festiveArtworkUsesRomeSeasonWithoutTimer() {
+        fun frame(value:String)=headerArtwork(ZonedDateTime.parse(value))
+        assertFalse(frame("2026-12-07T22:59:00Z").festive)
+        assertTrue(frame("2026-12-07T23:00:00Z").festive)
+        assertTrue(frame("2027-01-06T22:59:00Z").festive)
+        assertFalse(frame("2027-01-06T23:00:00Z").festive)
+        assertEquals(R.drawable.mz_header_winter_dusk,frame("2026-12-26T14:54:00Z").sky)
+        assertEquals(R.drawable.mz_header_ordinary_night,frame("2027-02-01T22:00:00Z").sky)
+    }
+}

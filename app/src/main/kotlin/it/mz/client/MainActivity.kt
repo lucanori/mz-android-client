@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -67,7 +68,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),navigationBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         model=ViewModelProvider(this)[MzViewModel::class.java]
         if(intent.action==NotificationSettings.INBOX_ACTION) model.home(Inbox.UNREAD_PATH)
-        setContent { MzTheme { MzApp(model) } }
+        val themePreference=ThemePreference(this)
+        setContent {
+            var theme by remember { mutableStateOf(themePreference.read()) }
+            MzTheme(theme) { MzApp(model,theme){choice->themePreference.write(choice);theme=choice} }
+        }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -85,7 +90,8 @@ private val light=lightColorScheme(primary=Color(0xFF5245A8),onPrimary=Color.Whi
 private val dark=darkColorScheme(primary=Color(0xFFC2B6FF),onPrimary=Night,
     surface=Color(0xFF20212C),onSurface=Color(0xFFF1F0EB),surfaceVariant=Color(0xFF2C2D3E),onSurfaceVariant=Color(0xFFB9BACE),
     background=Color(0xFF14151D),onBackground=Color(0xFFF1F0EB),outline=Color(0xFF59596F))
-@Composable internal fun MzTheme(content:@Composable ()->Unit) = MaterialTheme(colorScheme=if(isSystemInDarkTheme())dark else light,content=content)
+@Composable internal fun MzTheme(mode:ThemeMode=ThemeMode.System,content:@Composable ()->Unit) = MaterialTheme(
+    colorScheme=if(mode==ThemeMode.Dark||(mode==ThemeMode.System&&isSystemInDarkTheme()))dark else light,content=content)
 
 private fun openBrowser(context: Context,url: String) {
     val safe=Routes.link(url) ?: return
@@ -95,24 +101,24 @@ private fun share(context: Context,url: String) {
     val safe=Routes.link(url) ?: return
     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,safe),"Share link"))
 }
-@Composable private fun Pixel(id:Int,description:String?,modifier:Modifier=Modifier,stretch:Boolean=false) {
+@Composable internal fun Pixel(id:Int,description:String?,modifier:Modifier=Modifier,stretch:Boolean=false,tint:Color?=null) {
     Image(bitmap=ImageBitmap.imageResource(id),contentDescription=description,modifier=modifier,
-        contentScale=if(stretch)ContentScale.FillBounds else ContentScale.Fit,filterQuality=FilterQuality.None)
+        contentScale=if(stretch)ContentScale.FillBounds else ContentScale.Fit,filterQuality=FilterQuality.None,colorFilter=tint?.let{ColorFilter.tint(it)})
 }
-@Composable internal fun Avatar(author:Author?) {
+@Composable internal fun Avatar(author:Author?,modifier:Modifier=Modifier.size(28.dp)) {
     val artwork=author?.avatar
     if(artwork!=null) {
         val image=remember(artwork) { Bitmap.createBitmap(artwork.argb.toIntArray(),16,16,Bitmap.Config.ARGB_8888).asImageBitmap() }
-        Image(image,contentDescription=null,modifier=Modifier.size(28.dp),filterQuality=FilterQuality.None)
+        Image(image,contentDescription=null,modifier=modifier,filterQuality=FilterQuality.None)
     } else if(author!=null) {
-        Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant),contentAlignment=Alignment.Center) {
             Text(author.name.take(1).uppercase(),fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,fontSize=13.sp)
         }
     }
 }
 
 private data class ConfirmVote(val item:Item,val action:VoteAction)
-@Composable private fun MzApp(model:MzViewModel) {
+@Composable private fun MzApp(model:MzViewModel,theme:ThemeMode,onTheme:(ThemeMode)->Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
     var login by remember { mutableStateOf(false) }
@@ -140,7 +146,8 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     }
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Masthead(state,model,login={login=true},open={link(it)},openChat={if(state.viewer==null)login=true else openChat()})
+            Masthead(state,login={login=true},navigate=model::home,back={model.back()},logout=model::logout,
+                open=link,openChat={if(state.viewer==null)login=true else openChat()},theme=theme,onTheme=onTheme)
             if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
             if(state.working) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -177,72 +184,6 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     }
 }
 
-@Composable private fun Masthead(state:ReaderState,model:MzViewModel,login:()->Unit,open:(String)->Unit,openChat:()->Unit) {
-    var accountMenu by remember { mutableStateOf(false) }
-    val context=LocalContext.current
-    val notificationSettings=remember(context){NotificationSettings(context)}
-    var notificationsEnabled by remember { mutableStateOf(notificationSettings.enabled) }
-    val permission=androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()){granted->
-        if(granted)state.viewer?.let{notificationsEnabled=notificationSettings.setEnabled(true,it.name)}
-    }
-    LaunchedEffect(state.viewer?.name){notificationsEnabled=notificationSettings.enabled}
-    val current=state.path.substringBefore('?').substringBefore('#')
-    Column(Modifier.fillMaxWidth().background(Night)) {
-        Box(Modifier.height(78.dp).fillMaxWidth().background(Sky)) {
-            Pixel(R.drawable.mz_sky,null,Modifier.matchParentSize(),stretch=true)
-            Row(Modifier.fillMaxSize().padding(horizontal=14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.weight(1f).clickable(enabled=!state.working){model.home("/")}.semantics{contentDescription="Macchina Zero home"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    Pixel(R.drawable.mz_computer,null,Modifier.size(48.dp,43.dp))
-                    Column(Modifier.weight(1f)) {
-                        Pixel(R.drawable.mz_logo,"Macchina Zero",Modifier.fillMaxWidth().height(24.dp))
-                        Text("News & discussion from Italy",color=Color(0xFFE3DDFA),fontFamily=FontFamily.Monospace,fontSize=11.sp,maxLines=2)
-                    }
-                }
-                if(state.page?.chatAvailable==true) Box {
-                    IconButton(onClick=openChat,enabled=!state.working&&!state.loading&&!state.refreshing,modifier=Modifier.semantics{contentDescription=if(state.chatActive)"Home chat, active" else "Home chat"}) {
-                        Pixel(R.drawable.mz_chat,null,Modifier.size(28.dp))
-                    }
-                    if(state.chatActive)Box(Modifier.align(Alignment.TopEnd).padding(top=7.dp,end=5.dp).size(8.dp).background(Color(0xFF9CEDDB),androidx.compose.foundation.shape.CircleShape))
-                }
-                Box {
-                    TextButton(onClick={if(state.viewer==null)login() else accountMenu=true},enabled=!state.working,
-                        colors=ButtonDefaults.textButtonColors(contentColor=Sun)) {
-                        Text(state.viewer?.name ?: "Log in",fontFamily=FontFamily.Monospace,maxLines=1)
-                    }
-                    DropdownMenu(expanded=accountMenu,onDismissRequest={accountMenu=false}) {
-                        val viewer=state.viewer
-                        if(viewer!=null) {
-                            DropdownMenuItem(text={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){Pixel(R.drawable.mz_coin,null,Modifier.size(18.dp));Text("${viewer.balance ?: "—"} streetcred")}},onClick={accountMenu=false},enabled=false)
-                            DropdownMenuItem(text={Text("My profile")},onClick={accountMenu=false;open("/u/${viewer.name}")})
-                            DropdownMenuItem(text={Text("Bookmarked stories")},onClick={accountMenu=false;model.home("/saved")})
-                            DropdownMenuItem(text={Text("Following")},onClick={accountMenu=false;model.home("/following")})
-                            DropdownMenuItem(text={Text("Replies / inbox")},onClick={accountMenu=false;model.home(Inbox.UNREAD_PATH)})
-                            DropdownMenuItem(text={Text(if(notificationsEnabled)"Reply notifications: on" else "Reply notifications: off")},
-                                onClick={accountMenu=false
-                                    if(notificationsEnabled){notificationSettings.cancel();notificationsEnabled=false}
-                                    else if(android.os.Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-                                        permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                                    else notificationsEnabled=notificationSettings.setEnabled(true,viewer.name)
-                                })
-                            DropdownMenuItem(text={Text("Account on website")},onClick={accountMenu=false;openBrowser(context,Routes.SITE+"/account")})
-                            DropdownMenuItem(text={Text("Log out")},onClick={accountMenu=false;model.logout()})
-                        }
-                    }
-                }
-            }
-        }
-        val tabs=listOf("Top" to "/","New" to "/new","Comments" to "/comments","Communities" to "/communities","Search" to "/search")
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-            if(state.canBack) TextButton(onClick={model.back()},enabled=!state.working,colors=ButtonDefaults.textButtonColors(contentColor=Sun)){Text("‹ Back")}
-            for((label,path) in tabs) {
-                val selected=current==path || (path=="/communities" && Routes.isCommunity(current))
-                Column(Modifier.selectable(selected=selected,enabled=!state.working,role=Role.Tab,onClick={model.home(path)}).height(48.dp).padding(horizontal=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                    Spacer(Modifier.weight(1f));Text(label,color=if(selected)Sun else Color(0xFFE5E3FC),fontSize=13.sp,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold);Spacer(Modifier.weight(1f));Box(Modifier.height(3.dp).width(28.dp).background(if(selected)Sun else Color.Transparent))
-                }
-            }
-        }
-    }
-}
 @Composable private fun MessageBar(text:String,error:Boolean,dismiss:()->Unit) {
     Surface(color=if(error)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.fillMaxWidth().padding(start=12.dp,top=5.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically) {
