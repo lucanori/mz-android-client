@@ -104,6 +104,21 @@ class MastheadSmokeTest {
         compose.runOnIdle {assertEquals(1,login);assertEquals("/communities",navigations.last())}
     }
 
+    @Test fun communitiesMenuUsesPhoneWidthAndRealDestinations() {
+        val paths=mutableListOf<String>()
+        compose.setContent{MzTheme{Box(Modifier.requiredWidth(360.dp)){Masthead(state(),login={},navigate={paths+=it},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})}}}
+        compose.onNodeWithText("Communities").performClick()
+        val menu=compose.onNodeWithTag("mz-community-menu").getUnclippedBoundsInRoot()
+        assertTrue((menu.right-menu.left).value in 335f..345f)
+        compose.onNodeWithText("Main feed").assertIsDisplayed()
+        compose.onNodeWithText("All subscriptions").assertIsDisplayed()
+        compose.onNodeWithText("Following").performClick()
+        compose.runOnIdle{assertEquals(listOf("/following"),paths)}
+        compose.onNodeWithText("Communities").performClick()
+        compose.onNodeWithText("Browse all communities →").performClick()
+        compose.runOnIdle{assertEquals(listOf("/following","/communities"),paths)}
+    }
+
     @Test fun festiveArtworkUsesRomeSeasonWithoutTimer() {
         fun frame(value:String)=headerArtwork(ZonedDateTime.parse(value))
         assertFalse(frame("2026-12-07T22:59:00Z").festive)

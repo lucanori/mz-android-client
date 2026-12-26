@@ -153,8 +153,6 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
             if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage,retry=if(state.readerRetry&&state.page!=null)model::retryReader else null)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
             if(state.working||(state.loading&&state.page!=null)) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if(state.path.substringBefore('?')=="/search") SearchBar(state.path, false,model::navigate)
-            if(Routes.isDirectory(state.path)) SearchBar(state.path,true,model::navigate)
             if(state.loading && state.page==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
             else if(state.page==null) Box(Modifier.fillMaxSize().padding(20.dp),contentAlignment=Alignment.Center){
                 Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -201,22 +199,11 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
         }
     }
 }
-@Composable private fun SearchBar(path:String,directory:Boolean,go:(String)->Unit) {
-    val initial=remember(path){runCatching{Uri.parse(Routes.SITE+path).getQueryParameter("q")}.getOrNull().orEmpty()}
-    var query by remember(path){mutableStateOf(initial)}
-    val search={if(query.isNotBlank())go(if(directory)Routes.communitySearch(query) else Routes.search(query))}
-    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(query,{query=it.take(259)},Modifier.weight(1f),label={Text(if(directory)"Find a community" else "Search story titles")},singleLine=true,
-            keyboardOptions=KeyboardOptions(imeAction=ImeAction.Search),keyboardActions=KeyboardActions(onSearch={search()}))
-        Button(onClick=search,enabled=query.isNotBlank()){Text("Search")}
-    }
-    if(!directory) Text("Keyword, site:example.com, or author:name",Modifier.padding(horizontal=12.dp,vertical=4.dp),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
 @Composable internal fun PageContent(page:Page,state:ReaderState,more:()->Unit,navigate:(String)->Unit,link:(String)->Unit,
     action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit,openExternal:(String)->Unit=link,
     rootDraft:String?=null,onRootDraft:(String)->Unit={},reviewRoot:(CommentTarget,String)->Unit={target,_->reply(target)}) {
     val lazy=rememberLazyListState()
+    var communitiesExpanded by remember(page.path.substringBefore('#'),page.viewer?.name){mutableStateOf(true)}
     val collapsed=remember(page.path.substringBefore('#')){mutableStateListOf<Long>()}
     val thread=page as? ThreadPage
     var localDraft by remember(thread?.id,thread?.viewer?.name){mutableStateOf("")}
@@ -257,7 +244,9 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                     InboxTabs(page.path,navigate)
                     if(page.unreadIds.isNotEmpty() && state.viewer!=null)TextButton(onClick=markRead,enabled=enabled,modifier=Modifier.padding(horizontal=10.dp)){Text("Mark ${page.unreadIds.size.coerceAtMost(100)} loaded replies read")}
                 }
-                if(page.items.isEmpty()) item("empty") { Empty(page.message ?: "Nothing here yet.") }
+                val search=page.path.substringBefore('?').substringBefore('#')=="/search"
+                if(search)item("search-form"){CompactSearchForm(page.path,false,navigate)}
+                if(page.items.isEmpty()) item("empty") { Empty(page.message ?: if(search&&readerQuery(page.path).isBlank())"Enter a word from a story title, or try site:example.com or author:marta." else "Nothing here yet.") }
                 items(page.items,key={"item-${it.id}"}) { item ->
                     when(item) {
                         is Story -> FeedStoryRow(item,enabled,link,action,login,share,openExternal)
@@ -266,17 +255,19 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                     FeedDivider()
                 }
                 if(page.next!=null) item("more") { FeedMore(state.loadingMore,more) }
+                if(page.communityStories.isNotEmpty()&&page.viewer?.name?.let{it==state.viewer?.name}==true) {
+                    item("home-communities-header"){CommunityStoriesHeader(page.communityStories.size,communitiesExpanded,{communitiesExpanded=!communitiesExpanded},link)}
+                    if(communitiesExpanded)items(page.communityStories,key={"home-community-${it.path}"}){CommunityStoryRow(it,link)}
+                }
             }
             is DirectoryPage -> {
-                item("title"){Text("Communities",Modifier.padding(14.dp),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
-                items(page.communities,key={it.path}) { community ->
-                    Row(Modifier.fillMaxWidth().clickable{link(community.path)}.padding(horizontal=14.dp,vertical=14.dp),verticalAlignment=Alignment.CenterVertically) {
-                        Text(community.name,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                        Text(community.postCount.orEmpty(),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    };HorizontalDivider()
-                }
-                if(page.communities.isEmpty())item("empty"){Empty(page.message ?: "No communities found.")}
-                if(page.next!=null)item("more"){More(state.loadingMore,more)}
+                val query=readerQuery(page.path)
+                item("title"){DirectoryIntro(page.path,link);CompactSearchForm(page.path,true,navigate);DirectoryHeading(query)}
+                items(page.communities,key={it.path}){CommunityDirectoryRow(it,link)}
+                if(page.communities.isEmpty())item("empty"){Empty(page.message ?: if(query.isBlank())"No community has posted a story in the past 7 days." else "No open communities found for “$query”.")}
+                if(page.next!=null)item("more"){FeedMore(state.loadingMore,more)}
+                if(query.isNotBlank())item("back-directory"){TextButton(onClick={navigate("/communities")},modifier=Modifier.padding(horizontal=14.dp)){Text("← Back to popular communities")}}
+                else item("proposals-website"){TextButton(onClick={openExternal(Routes.SITE+"/communities#proposals")},modifier=Modifier.padding(horizontal=14.dp)){Text("Proposals and community creation on website")}}
             }
             is ThreadPage -> {
                 item("thread-lead") { ThreadLead(page,enabled,link,action,login,share,openExternal) }

@@ -194,6 +194,24 @@ object HtmlParser {
             sourceLink=sourcePath?.takeIf{thread==null||Routes.storyId(it)==thread})
     }
 
+    /** Home's actual separate compact community section, never inferred from
+     * the Home ranking or fetched in another request. */
+    private fun communityStories(main:Element,path:String,viewer:Viewer?):List<CommunityStory> {
+        if(path.substringBefore('?').substringBefore('#')!="/"||viewer==null)return emptyList()
+        val section=main.select("details#from-communities").singleOrNull() ?: return emptyList()
+        val rows=section.children().filter{it.tagName()=="ul"}.singleOrNull()?.children().orEmpty()
+        return rows.filter{it.tagName()=="li"}.mapNotNull{row->
+            val community=row.select("a.community-label[href]").singleOrNull() ?:return@mapNotNull null
+            val communityPath=Routes.native(community.attr("href"),path)?.takeIf{Routes.isCommunity(it)&&it==it.substringBefore('?').substringBefore('#')} ?:return@mapNotNull null
+            val headline=row.select("a.headline[href]").singleOrNull() ?:return@mapNotNull null
+            val target=Routes.native(headline.attr("href"),path)?.takeIf{Routes.storyId(it)!=null&&it==it.substringBefore('?').substringBefore('#')} ?:return@mapNotNull null
+            val label=text(community) ?:return@mapNotNull null
+            val title=text(headline) ?:return@mapNotNull null
+            val discussion=row.select("a.community-count[href]").singleOrNull()?.takeIf{Routes.native(it.attr("href"),path)=="$target#comments"}
+            CommunityStory(label,communityPath,title,target,text(row.selectFirst("time")),count(discussion))
+        }.distinctBy{Routes.storyId(it.path)}.take(100)
+    }
+
     fun page(html: String, path: String): Page {
         val doc = document(html)
         val main = doc.selectFirst("main#main") ?: throw ProtocolException("Page structure changed or reading is unavailable.")
@@ -236,7 +254,7 @@ object HtmlParser {
             throw ProtocolException("This page has no recognizable stories or comments.")
         val title = text(main.selectFirst(".bar h1, h1.visually-hidden")) ?: text(doc.selectFirst("header .community-name"))
         val unread=if(Inbox.validUnreadPath(path)) Inbox.parse(html,path).ids else emptySet()
-        return FeedPage(path, viewer, items, next, message, title, profile, unread,chatAvailable)
+        return FeedPage(path, viewer, items, next, message, title, profile, unread,chatAvailable,communityStories(main,path,viewer))
     }
 
     /** Native structured text mirroring the site's CSS pre-wrap. TextNode.wholeText

@@ -9,3 +9,5 @@ The mobile masthead additionally uses `miniere.svg`, the original hat and pixel 
 The compact native feeds also use the original pixel up/down, discussion, bookmark (empty/filled), overflow, pin, external-link and share icon paths from the same upstream `presentation.go`. Their SVG sources and generated PNG masks are reproduced by the same offline artwork script.
 
 Comment reaction icons and picker masks are rasterized from the same upstream revision: six colored symbols in `web/reactions.svg` and `react`/`react+` paths in `presentation.go`. Their original path data is retained under `source/reaction-*.svg`; the existing offline generator regenerates the PNGs.
+
+The native community navigation and Home subscription section additionally use the original folder and Following symbols from `web/community.html` at the same MIT revision; source paths and deterministic pixel rasterizations are retained.

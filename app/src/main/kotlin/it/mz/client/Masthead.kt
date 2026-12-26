@@ -3,6 +3,7 @@ package it.mz.client
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -20,6 +21,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -153,6 +155,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
             // Approximate the mobile website's responsive gap in physical-phone dp:
             // 14dp on narrow phones, growing to 23dp at the 412dp reference width.
             val tabGap=(14f+(maxWidth.value-360f)*9f/52f).coerceIn(14f,23f).dp
+            val menuWidth=(maxWidth-20.dp).coerceIn(260.dp,490.dp)
             Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(tabGap)) {
                 if(state.canBack) HeaderAction("Back",enabled,back){HeaderText("‹",Sun)}
@@ -165,13 +168,15 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                 val communitySelected=current=="/communities"||current=="/following"
                 Box {
                     HeaderTab("Communities",communitySelected,enabled,{if(viewer?.subscriptions?.isNotEmpty()==true)communityMenu=true else navigate("/communities")},chevron=viewer?.subscriptions?.isNotEmpty()==true)
-                    DropdownMenu(expanded=communityMenu&&viewer?.subscriptions?.isNotEmpty()==true,onDismissRequest={communityMenu=false}) {
-                        DropdownMenuItem(text={Text("Macchina Zero · Main feed")},onClick={communityMenu=false;navigate("/")})
-                        DropdownMenuItem(text={Text("Following · All subscriptions")},onClick={communityMenu=false;navigate("/following")})
+                    DropdownMenu(expanded=communityMenu&&viewer?.subscriptions?.isNotEmpty()==true,onDismissRequest={communityMenu=false},modifier=Modifier.width(menuWidth).testTag("mz-community-menu"),shape=RectangleShape,containerColor=Color(0xFF27224E)) {
+                        CommunityDestination("Macchina Zero","Main feed",R.drawable.mz_computer,community==null&&current in setOf("/","/new","/comments")){communityMenu=false;navigate("/")}
+                        CommunityDestination("Following","All subscriptions",R.drawable.mz_community_following,current=="/following"){communityMenu=false;navigate("/following")}
+                        HorizontalDivider(color=Line)
                         viewer?.subscriptions?.forEach { subscription ->
-                            DropdownMenuItem(text={Text(subscription.name)},onClick={communityMenu=false;navigate(subscription.path)})
+                            CommunityDestination(subscription.name,null,R.drawable.mz_community_folder,community==subscription.path,subscription=true){communityMenu=false;navigate(subscription.path)}
                         }
-                        DropdownMenuItem(text={Text("Browse all communities →")},onClick={communityMenu=false;navigate("/communities")})
+                        HorizontalDivider(color=Line)
+                        CommunityDestination("Browse all communities →",null,null,current=="/communities",browse=true){communityMenu=false;navigate("/communities")}
                     }
                 }
             }
@@ -210,5 +215,21 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
             HeaderText(label,if(selected)Sun else Ink)
             if(chevron)Pixel(R.drawable.mz_header_chevron,null,Modifier.size(10.dp,6.dp),tint=Mint)
         }
+    }
+}
+
+/** Web's dark purple full-width destinations with real subscribed communities.
+ * The popup remains native and scrolls inside the screen at long lists. */
+@Composable private fun CommunityDestination(label:String,subtitle:String?,icon:Int?,selected:Boolean,subscription:Boolean=false,browse:Boolean=false,onClick:()->Unit) {
+    Row(Modifier.fillMaxWidth().then(if(subscription)Modifier.background(if(selected)Color(0xFF332E67)else Night)else Modifier)
+        .selectable(selected=selected,role=Role.Button,onClick=onClick).heightIn(min=44.dp).padding(horizontal=14.dp,vertical=5.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        icon?.let{Pixel(it,null,Modifier.size(22.dp,20.dp))}
+        Column(Modifier.weight(1f)) {
+            Text(label,color=if(selected)Sun else if(browse)Mint else Color(0xFFF6F3FF),fontFamily=FontFamily.Monospace,fontSize=if(browse)13.sp else 14.sp,lineHeight=18.sp,
+                fontWeight=if(subscription)FontWeight.Medium else FontWeight.SemiBold)
+            subtitle?.let{Text(it,color=Color(0xFFC6C1EB),fontSize=12.sp,lineHeight=16.sp)}
+        }
+        if(selected)Text("✓",color=Sun,fontSize=14.sp,fontWeight=FontWeight.Bold)
     }
 }

@@ -34,6 +34,6 @@ object Routes {
     fun local(value: String, current: String = "/"): String? = url(value, current)?.takeIf(::sameOrigin)?.let(::relative)
     fun relative(u: HttpUrl): String = u.encodedPath + (u.encodedQuery?.let { "?$it" } ?: "") + (u.encodedFragment?.let { "#$it" } ?: "")
     fun search(query: String): String = relative(base.newBuilder().encodedPath("/search").addQueryParameter("q", query.trim().take(259)).build())
-    fun communitySearch(query: String): String = relative(base.newBuilder().encodedPath("/communities").addQueryParameter("q", query.trim().take(128)).build())
+    fun communitySearch(query: String): String = relative(base.newBuilder().encodedPath("/communities").addQueryParameter("q", query.trim().take(23)).build())
     fun commentAnchor(path: String): Long? = path.substringAfter('#', "").takeIf { it.startsWith('c') }?.drop(1)?.toLongOrNull()
 }

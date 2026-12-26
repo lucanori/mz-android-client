@@ -156,8 +156,9 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
                         Comment.Status.Moderated->Text("This comment was hidden by a moderator",style=bodyStyle,fontStyle=FontStyle.Italic,color=colors.onSurfaceVariant)
                         Comment.Status.Unavailable->Text("This comment is unavailable",style=bodyStyle,fontStyle=FontStyle.Italic,color=colors.onSurfaceVariant)
                     }
+                    if(comment.status==Comment.Status.Live)Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(0.dp)){
                     CommentReactions(comment,enabled,action)
-                    if(comment.status==Comment.Status.Live)FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.align(Alignment.CenterVertically)){FeedBookmark(comment,enabled,action,login,Modifier.width(29.dp).heightIn(min=40.dp))}
                         if(comment.path!=null)Box(Modifier.align(Alignment.CenterVertically)){ThreadShare(comment,share,Modifier.width(29.dp).heightIn(min=40.dp))}
                         if(comment.controls.canReport&&comment.path!=null)Box(Modifier.align(Alignment.CenterVertically)){FeedReport(comment,openExternal)}
@@ -166,6 +167,7 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
                             Pixel(R.drawable.mz_feed_bubble,null,Modifier.size(16.dp),tint=colors.onSurfaceVariant)
                             Text(if(target!=null)"Reply · 1" else "Reply",style=metaStyle,color=colors.onSurfaceVariant)
                         }
+                    }
                     }
                 }
             }

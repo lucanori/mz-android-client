@@ -70,13 +70,13 @@ class FeedSmokeTest {
             assertTrue((longRow.bottom-longRow.top).value>(row.bottom-row.top).value)
             val shortLayout=layout("feed-title-1")
             val longLayout=layout("feed-title-2")
-            assertEquals(14f,shortLayout.layoutInput.style.fontSize.value,.1f)
-            assertEquals(19f,shortLayout.layoutInput.style.lineHeight.value,.1f)
+            assertEquals(16f,shortLayout.layoutInput.style.fontSize.value,.1f)
+            assertEquals(22f,shortLayout.layoutInput.style.lineHeight.value,.1f)
             assertTrue(longLayout.lineCount>1);assertFalse(longLayout.hasVisualOverflow)
             compose.onNodeWithContentDescription("1234567 comments").assertExists()
         }
         compose.runOnIdle{theme=ThemeMode.Dark;width=360}
-        assertEquals(14f,layout("feed-title-1").layoutInput.style.fontSize.value,.1f)
+        assertEquals(16f,layout("feed-title-1").layoutInput.style.fontSize.value,.1f)
         assertFalse(layout("feed-title-2").hasVisualOverflow)
     }
 

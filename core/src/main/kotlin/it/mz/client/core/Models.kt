@@ -38,10 +38,11 @@ data class Comment(
 ): Item { enum class Status { Live, Deleted, Moderated, Unavailable } }
 
 data class Community(val name: String, val path: String, val postCount: String?)
+data class CommunityStory(val community:String,val communityPath:String,val title:String,val path:String,val age:String?,val commentCount:Int?)
 data class Profile(val name: String, val description: String?, val avatar: PixelAvatar?)
 sealed interface Page { val path: String; val viewer: Viewer?; val message: String?; val chatAvailable:Boolean get()=false }
 data class FeedPage(override val path: String, override val viewer: Viewer?, val items: List<Item>, val next: String?,
-    override val message: String?, val title: String?, val profile: Profile? = null, val unreadIds: Set<Long> = emptySet(), override val chatAvailable:Boolean=false): Page
+    override val message: String?, val title: String?, val profile: Profile? = null, val unreadIds: Set<Long> = emptySet(), override val chatAvailable:Boolean=false,val communityStories:List<CommunityStory> = emptyList()): Page
 data class ThreadPage(override val path: String, override val viewer: Viewer?, val id: Long, val story: Story?,
     val body: List<RichBlock>, val comments: List<Comment>, val count: Int?, val reply: CommentTarget?,
     val closed: Boolean, override val message: String?, override val chatAvailable:Boolean=false): Page
