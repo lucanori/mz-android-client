@@ -7,7 +7,9 @@ data class HeaderCommunity(val name:String,val path:String)
 data class Viewer(val name: String, val csrf: String, val balance: Int?, val avatar: PixelAvatar? = null,
     val unreadReplies:Boolean=false,val subscriptions:List<HeaderCommunity> = emptyList())
 data class Controls(val up: Boolean = false, val downCost: Int? = null, val undo: Boolean = false, val canSave: Boolean = false, val saved: Boolean = false,
-    val voted:VoteAction? = null,val loginUp:Boolean=false,val loginDown:Boolean=false,val loginSave:Boolean=false,val canReport:Boolean=false)
+    val voted:VoteAction? = null,val loginUp:Boolean=false,val loginDown:Boolean=false,val loginSave:Boolean=false,val canReport:Boolean=false,
+    val reactions:List<ReactionCount> = emptyList(),val reactionChoices:Set<VoteAction> = emptySet())
+data class ReactionCount(val action:VoteAction,val count:Int,val mine:Boolean=false)
 data class RichSpan(val text: String, val bold: Boolean = false, val italic: Boolean = false, val code: Boolean = false, val url: String? = null)
 data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph, val indent:Int=0,val quoteDepth:Int=0,val headingLevel:Int=0) {
     enum class Kind { Paragraph, Heading, Quote, Code, List, Rule }
@@ -46,6 +48,10 @@ data class ThreadPage(override val path: String, override val viewer: Viewer?, v
 data class DirectoryPage(override val path: String, override val viewer: Viewer?, val communities: List<Community>,
     val next: String?, override val message: String?, override val chatAvailable:Boolean=false): Page
 
-enum class VoteAction(val value: String) { Up("up"), Down("down"), Undo("undo"), Save("save") }
+enum class VoteAction(val value: String,val reactionLabel:String?=null) {
+    Up("up"), Down("down"), Undo("undo"), Save("save"),
+    Love("love","Love"), Fun("fun","Fun"), Insightful("insightful","Insightful"), Thanks("thanks","Thank you"), Wtf("wtf","WTF"), Sad("sad","Sad");
+    companion object { val reactions=entries.filter{it.reactionLabel!=null} }
+}
 class ProtocolException(message: String): Exception(message)
 class SiteException(val status: Int, message: String, val retryAfter: Int? = null, val hasRetryAfter:Boolean = retryAfter!=null): Exception(message)

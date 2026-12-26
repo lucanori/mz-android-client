@@ -289,6 +289,8 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
             VoteAction.Down -> controls.downCost ?: throw ProtocolException("Downvote unavailable.")
             VoteAction.Undo -> if (controls.undo) null else throw ProtocolException("Undo unavailable.")
             VoteAction.Save -> if (controls.canSave) null else throw ProtocolException("Bookmark unavailable.")
+            in VoteAction.reactions -> if(item is Comment&&item.status==Comment.Status.Live&&action in controls.reactionChoices&&item.author?.name?.equals(viewer.name,ignoreCase=true)==false) null else throw ProtocolException("Reaction unavailable.")
+            else -> throw ProtocolException("Unknown action.")
         }
         val next = Routes.native(current) ?: "/"
         val fields = mutableListOf("csrf" to viewer.csrf, "id" to item.id.toString(), "next" to next, "action" to action.value)

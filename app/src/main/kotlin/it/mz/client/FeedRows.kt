@@ -177,6 +177,7 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
                     Comment.Status.Moderated -> Text("This comment was hidden by a moderator",style=metaStyle,fontStyle=FontStyle.Italic)
                     Comment.Status.Unavailable -> Text("This comment is unavailable",style=metaStyle,fontStyle=FontStyle.Italic)
                 }
+                CommentReactions(comment,enabled,action)
                 FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
                     comment.path?.let { path ->
                         Row(Modifier.heightIn(min=40.dp).clickable(role=Role.Button){link(path)}.semantics{contentDescription="Comment context"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {

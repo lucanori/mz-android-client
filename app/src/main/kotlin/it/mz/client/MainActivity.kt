@@ -129,7 +129,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
     val link:(String)->Unit = { url -> Routes.native(url,state.path)?.let(model::navigate) ?: openBrowser(context,url) }
     val action:(Item,VoteAction)->Unit = { item,vote ->
         if(state.viewer==null) login=true
-        else if(vote==VoteAction.Save || vote==VoteAction.Undo) model.vote(item,vote)
+        else if(vote==VoteAction.Save || vote==VoteAction.Undo || vote.reactionLabel!=null) model.vote(item,vote)
         else confirmation=ConfirmVote(item,vote)
     }
     ReaderChatHost(actor=state.viewer?.name,canReaderBack=state.canBack||state.working,onReaderBack={model.back()},

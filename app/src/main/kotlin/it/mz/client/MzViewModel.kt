@@ -223,7 +223,7 @@ class MzViewModel internal constructor(application:Application,private val clien
         // A stale captured UI row cannot authorize a different current item.
         val actual=when(val page=s.page) { is FeedPage -> page.items.find{it.id==item.id};is ThreadPage -> page.story?.takeIf{it.id==item.id} ?: page.comments.find{it.id==item.id};else->null }
         if(actual!=item) return
-        perform("Action sent. Refresh to confirm the latest score or bookmark.") { client.vote(viewer,item,action,s.path);null }
+        perform(if(action.reactionLabel!=null)"Reaction sent. Refresh to confirm it." else "Action sent. Refresh to confirm the latest score or bookmark.") { client.vote(viewer,item,action,s.path);null }
     }
     fun comment(target: CommentTarget,body: String) {
         val s=_state.value; val viewer=s.viewer ?: return

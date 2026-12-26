@@ -98,6 +98,36 @@ object HtmlParser {
         return Controls(up,down,undo,save!=null,save?.hasClass("marked")==true,voted=voted,canReport=report)
     }
 
+    /** The server renders totals and the current viewer's selection directly in
+     * each comment's own controls. Never read a descendant reply's reaction,
+     * nor derive permission from age/score/author text alone. */
+    private fun reactionControls(composer:Element?,base:Controls,id:Long,author:Author?,viewer:Viewer?):Controls {
+        val reactions=direct(composer,"reactions") ?: return base
+        val countsGroup=direct(reactions,"reaction-counts")
+        val counts=countsGroup?.children()?.mapNotNull{el->
+            if(el.tagName()!="span"||el.attr("role")!="img")return@mapNotNull null
+            val icon=el.select("svg.reaction-icon use[href]").singleOrNull()?.attr("href") ?:return@mapNotNull null
+            val action=VoteAction.reactions.singleOrNull{icon=="/static/reactions.svg?v=3#${it.value}"} ?:return@mapNotNull null
+            val number=el.text().toIntOrNull()?.takeIf{it>0} ?:return@mapNotNull null
+            val mine=el.hasClass("mine")
+            if(el.attr("aria-label")!="${action.reactionLabel}, $number${if(mine)", including yours" else ""}")return@mapNotNull null
+            ReactionCount(action,number,mine&&viewer!=null)
+        }.orEmpty().distinctBy{it.action}.sortedByDescending{it.count}
+        var choices=emptySet<VoteAction>()
+        if(viewer!=null&&author!=null&&!viewer.name.equals(author.name,ignoreCase=true)) {
+            val form=reactions.children().filter{it.tagName()=="form"&&it.attr("method").equals("post",true)&&it.attr("action")=="/vote"}.singleOrNull()
+            if(form!=null&&field(form,"id")?.toLongOrNull()==id&&field(form,"csrf")==viewer.csrf) {
+                val picker=direct(form,"reaction-picker")
+                val options=direct(picker,"reaction-options")
+                val buttons=options?.children()?.filter{it.tagName()=="button"&&it.attr("name")=="action"&&!it.hasAttr("disabled")}.orEmpty()
+                val mine=counts.filter{it.mine}.map{it.action}.toSet()
+                val actions=buttons.mapNotNull{b->VoteAction.reactions.singleOrNull{it.value==b.attr("value")&&b.attr("aria-pressed")==((it in mine).toString())}}
+                if(mine.size<=1&&buttons.size==VoteAction.reactions.size&&actions.toSet()==VoteAction.reactions.toSet())choices=actions.toSet()
+            }
+        }
+        return base.copy(reactions=counts,reactionChoices=choices)
+    }
+
     private fun story(el: Element, current: String, viewer: Viewer?): Story? {
         val id = itemId(el, "i") ?: return null
         val content = direct(el, "story-main") ?: return null
@@ -157,7 +187,7 @@ object HtmlParser {
             composer?.select("details.composer a[href]")?.any{text(it)=="Log in to reply"&&Routes.local(it.attr("href"),current)?.substringBefore('?')=="/login"}==true
         return Comment(id, score?.selectFirst("b")?.text()?.toIntOrNull(), if (status == Comment.Status.Live) by else null, age,
             path, parent, ancestors.size, if (status == Comment.Status.Live) rich(body, current) else emptyList(), text(source), status,
-            if (status == Comment.Status.Live) controls(row, score, id, viewer) else Controls(),
+            if (status == Comment.Status.Live) reactionControls(composer,controls(row, score, id, viewer),id,by,viewer) else Controls(),
             if (thread != null && status == Comment.Status.Live) reply(composer?.selectFirst("details.composer form[action=/comment]"), thread, id, viewer) else null,
             parentLink=parentLink,parentLabel=if(parentLink!=null)text(parentAnchor) else null,nextBranch=nextBranch,
             originalPoster=status==Comment.Status.Live&&meta?.select(".tag")?.any{ text(it)=="OP" }==true,loginReply=loginReply,

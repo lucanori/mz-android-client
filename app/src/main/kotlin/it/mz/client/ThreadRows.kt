@@ -156,6 +156,7 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
                         Comment.Status.Moderated->Text("This comment was hidden by a moderator",style=bodyStyle,fontStyle=FontStyle.Italic,color=colors.onSurfaceVariant)
                         Comment.Status.Unavailable->Text("This comment is unavailable",style=bodyStyle,fontStyle=FontStyle.Italic,color=colors.onSurfaceVariant)
                     }
+                    CommentReactions(comment,enabled,action)
                     if(comment.status==Comment.Status.Live)FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.align(Alignment.CenterVertically)){FeedBookmark(comment,enabled,action,login,Modifier.width(29.dp).heightIn(min=40.dp))}
                         if(comment.path!=null)Box(Modifier.align(Alignment.CenterVertically)){ThreadShare(comment,share,Modifier.width(29.dp).heightIn(min=40.dp))}

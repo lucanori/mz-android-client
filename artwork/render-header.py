@@ -14,6 +14,7 @@ root = Path(__file__).resolve().parent
 source = root / 'source'
 out = root.parent / 'app/src/main/res/drawable-nodpi'
 icons = {'miniere': (24, 22), 'hat': (25, 14), **{f'header-{n}': (16,16) for n in ('search','mail','plus','sun','moon','system')}, 'header-chevron': (10,6), **{f'feed-{n}': (16,16) for n in ('up','down','bubble','save','saved','more','pin','external','share')}}
+icons.update({f'reaction-{n}': (16,16) for n in ('love','fun','insightful','thanks','wtf','sad','react','react-plus')})
 def raster_icon(name, width, height):
     # Source paths consist entirely of integer orthogonal pixel contours.
     # Evaluate SVG's nonzero winding fill at each pixel center, no antialiasing.
@@ -43,7 +44,7 @@ def raster_icon(name, width, height):
                     for (x1,y1),(x2,y2) in zip(polygon,polygon[1:]):
                         if x1==x2 and x1>px+.5:
                             winding+=int(y1<=py+.5<y2)-int(y2<=py+.5<y1)
-                if winding: image.putpixel((px,py),tuple(bytes.fromhex(color[1:]))+(255,))
+                if winding: image.putpixel((px,py),tuple(bytes.fromhex(''.join(c*2 for c in color[1:]) if len(color)==4 else color[1:]))+(255,))
     image.save(out/('mz_'+name.replace('-','_')+'.png'))
 for name, (width,height) in icons.items(): raster_icon(name,width,height)
 # The upstream draw function writes only an RGBA ImageData buffer. Supply its
