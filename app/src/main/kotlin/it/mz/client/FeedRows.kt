@@ -65,16 +65,16 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
             FeedHeadline(story,link)
             FeedByline(story,link,story.community,openExternal,share)
         }
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
             Box(Modifier.width(discussionWidth(story)).heightIn(min=44.dp).clickable(role=Role.Button){link(story.path)}.semantics{
                 contentDescription=story.commentCount?.let{"$it comments"}?:"Discussion"
-            }.testTag("feed-discussion-${story.id}"),contentAlignment=Alignment.Center) {
-                Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Pixel(R.drawable.mz_feed_bubble,null,Modifier.size(16.dp),tint=colors.onSurfaceVariant)
+            }.testTag("feed-discussion-${story.id}"),contentAlignment=Alignment.TopCenter) {
+                Column(Modifier.padding(top=5.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Pixel(R.drawable.mz_feed_bubble,null,Modifier.size(16.dp).testTag("feed-discussion-icon-${story.id}"),tint=colors.onSurfaceVariant)
                     story.commentCount?.let{Text(it.toString(),style=scoreStyle,color=colors.onSurfaceVariant,maxLines=1,softWrap=false)}
                 }
             }
-            FeedBookmark(story,enabled,action,login,Modifier.width(27.dp).heightIn(min=44.dp))
+            FeedBookmark(story,enabled,action,login,Modifier.width(27.dp).heightIn(min=44.dp),alignIconTop=true)
         }
     }
 }
@@ -209,12 +209,14 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
     }
 }
 
-@Composable private fun FeedBookmark(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier) {
+@Composable private fun FeedBookmark(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier,alignIconTop:Boolean=false) {
     val c=item.controls
     if(!c.canSave&&!c.loginSave){Spacer(modifier);return}
     Box(modifier.clickable(enabled=enabled,role=Role.Button){if(c.loginSave)login()else action(item,VoteAction.Save)}.semantics{
         contentDescription=if(c.loginSave)"Log in to save" else if(c.saved)"Remove bookmark" else "Save bookmark"
-    }.alpha(if(enabled)1f else .5f).testTag("feed-bookmark-${item.id}"),contentAlignment=Alignment.Center) {
-        Pixel(if(c.saved)R.drawable.mz_feed_saved else R.drawable.mz_feed_save,null,Modifier.size(16.dp),tint=if(c.saved)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }.alpha(if(enabled)1f else .5f).testTag("feed-bookmark-${item.id}"),contentAlignment=if(alignIconTop)Alignment.TopCenter else Alignment.Center) {
+        Box(Modifier.padding(top=if(alignIconTop)5.dp else 0.dp)) {
+            Pixel(if(c.saved)R.drawable.mz_feed_saved else R.drawable.mz_feed_save,null,Modifier.size(16.dp).testTag("feed-bookmark-icon-${item.id}"),tint=if(c.saved)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

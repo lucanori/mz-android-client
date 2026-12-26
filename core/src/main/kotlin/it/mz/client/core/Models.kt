@@ -47,4 +47,4 @@ data class DirectoryPage(override val path: String, override val viewer: Viewer?
 
 enum class VoteAction(val value: String) { Up("up"), Down("down"), Undo("undo"), Save("save") }
 class ProtocolException(message: String): Exception(message)
-class SiteException(val status: Int, message: String, val retryAfter: Int? = null): Exception(message)
+class SiteException(val status: Int, message: String, val retryAfter: Int? = null, val hasRetryAfter:Boolean = retryAfter!=null): Exception(message)

@@ -74,6 +74,14 @@ class MainActivity : ComponentActivity() {
             MzTheme(theme) { MzApp(model,theme){choice->themePreference.write(choice);theme=choice} }
         }
     }
+    override fun onStart() {
+        super.onStart()
+        if(::model.isInitialized)model.setReaderVisible(true)
+    }
+    override fun onStop() {
+        if(::model.isInitialized)model.setReaderVisible(false)
+        super.onStop()
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -148,9 +156,9 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Masthead(state,login={login=true},navigate=model::home,back={model.back()},logout=model::logout,
                 open=link,openChat={if(state.viewer==null)login=true else openChat()},theme=theme,onTheme=onTheme)
-            if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage)
+            if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage,retry=if(state.readerRetry&&state.page!=null)model::retryReader else null)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
-            if(state.working) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(state.working||(state.loading&&state.page!=null)) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(state.path.substringBefore('?')=="/search") SearchBar(state.path, false,model::navigate)
             if(Routes.isDirectory(state.path)) SearchBar(state.path,true,model::navigate)
             if(state.loading && state.page==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){CircularProgressIndicator()}
@@ -184,11 +192,12 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     }
 }
 
-@Composable private fun MessageBar(text:String,error:Boolean,dismiss:()->Unit) {
+@Composable internal fun MessageBar(text:String,error:Boolean,dismiss:()->Unit,retry:(()->Unit)?=null) {
     Surface(color=if(error)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.fillMaxWidth().padding(start=12.dp,top=5.dp,bottom=5.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(text,Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)
-            TextButton(onClick=dismiss){Text("Dismiss")}
+            if(retry!=null)TextButton(onClick=retry,contentPadding=PaddingValues(horizontal=6.dp)){Text("Retry")}
+            TextButton(onClick=dismiss,contentPadding=PaddingValues(horizontal=6.dp)){Text("Dismiss")}
         }
     }
 }

@@ -6,6 +6,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Cookie
@@ -19,6 +22,7 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -152,11 +156,12 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
     private fun redirect(wire: Wire): HttpUrl = wire.headers["Location"]?.let { wire.url.resolve(it) }?.takeIf(::sameOrigin)
         ?: throw ProtocolException("The site redirected outside the allowed origin or without a location.")
     private fun refusal(wire: Wire): SiteException {
-        val retry = wire.headers["Retry-After"]?.toIntOrNull()?.takeIf { it > 0 }
-        if (wire.status == 429) return SiteException(429, "The site asks you to slow down.", retry)
+        val retryHeader=wire.headers["Retry-After"]
+        val retry = retryHeader?.toIntOrNull()?.takeIf { it > 0 }
+        if (wire.status == 429) return SiteException(429, "The site asks you to slow down.", retry, retryHeader!=null)
         val message = if (wire.headers["Content-Type"]?.startsWith("text/plain") == true && wire.body.length <= 500) wire.body.trim().takeIf(String::isNotBlank)
             else HtmlParser.error(wire.body)
-        return SiteException(wire.status, message ?: "Macchina Zero returned HTTP ${wire.status}.", retry)
+        return SiteException(wire.status, message ?: "Macchina Zero returned HTTP ${wire.status}.", retry, retryHeader!=null)
     }
     private suspend fun get(path: String, search: Boolean = false): Wire {
         var url = safePath(path)
@@ -175,9 +180,30 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
         return send(request.build())
     }
 
-    suspend fun load(path: String): Page {
+    /** Only explicit reader loads use this short, cancellable retry window.
+     * Login, chat, notifications, activity checks and every POST bypass it. */
+    private suspend fun readerGet(path:String,allowRetry:()->Boolean):Wire {
+        val delays=listOf(250L,750L)
+        for(attempt in 0..delays.size) {
+            currentCoroutineContext().ensureActive()
+            try {
+                return withTimeoutOrNull(5_000){get(path,path.startsWith("/search?"))}
+                    ?:throw SocketTimeoutException("Reader GET timed out")
+            } catch(e:Exception) {
+                // Cancellation of the caller never becomes a network retry.
+                currentCoroutineContext().ensureActive()
+                if(attempt==delays.size||!readerFailureCanRetry(e)||!allowRetry())throw e
+                delay(delays[attempt])
+                currentCoroutineContext().ensureActive()
+                if(!allowRetry())throw e
+            }
+        }
+        error("Unreachable reader retry state")
+    }
+
+    suspend fun load(path: String,allowRetry:()->Boolean = {true}): Page {
         val canonical = Routes.native(path) ?: throw ProtocolException("This page is not supported by the native reader.")
-        val wire = get(canonical, canonical.startsWith("/search?"))
+        val wire = readerGet(canonical,allowRetry)
         val landing = Routes.relative(wire.url)
         if (landing.startsWith("/login")) throw SiteException(401,"Sign in to continue.")
         // Canonical slug redirects are allowed, but do not silently adopt a different story.

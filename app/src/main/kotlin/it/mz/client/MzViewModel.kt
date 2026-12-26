@@ -16,9 +16,12 @@ data class ReaderState(
     val loading: Boolean = false, val refreshing: Boolean = false, val loadingMore: Boolean = false,
     val working: Boolean = false, val error: String? = null, val notice: String? = null,
     val canBack: Boolean = false, val refreshNeeded: Boolean = false,val chatActive:Boolean=false,val chatActivityEpoch:Long=0,
+    // path always identifies the actually displayed page. A different requested
+    // path remains separate until the server returns a verified page.
+    val requestedPath:String?=null,val readerRetry:Boolean=false,
 )
-class MzViewModel(application: Application): AndroidViewModel(application) {
-    private val client = MzClient(EncryptedSessionStore(application))
+class MzViewModel internal constructor(application:Application,private val client:MzClient): AndroidViewModel(application) {
+    constructor(application:Application):this(application,MzClient(EncryptedSessionStore(application)))
     private val notifications=NotificationSettings(application)
     private val _state = MutableStateFlow(ReaderState())
     val state = _state.asStateFlow()
@@ -27,7 +30,16 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
     private var generation = 0L
     private var activityCheckedEpoch = -1L
     private val usedPages = mutableSetOf<String>()
-    init { load("/", false) }
+    private enum class LoadKind { Navigate, Home, Refresh }
+    private data class ReaderRequest(val path:String,val kind:LoadKind)
+    private var pendingRequest:ReaderRequest?=null
+    private var retryPagination=false
+    private var readerVisible=false
+    init { load(ReaderRequest("/",LoadKind.Home)) }
+
+    /** The in-progress foreground request may finish; no additional retry
+     * starts after the Activity leaves the foreground. */
+    fun setReaderVisible(visible:Boolean){readerVisible=visible}
 
     private fun error(e: Exception): String = when (e) {
         is SiteException -> e.message.orEmpty() + (e.retryAfter?.let { " Try again in $it seconds." } ?: "")
@@ -45,50 +57,93 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
         if (_state.value.working) return
         val target = Routes.native(path) ?: return
         val current = _state.value
-        if (target == current.path) return
-        history.addLast(current.path to current.page)
-        while (history.size > 24) history.removeFirst()
-        load(target, false)
+        if (target == current.path && pendingRequest==null && !current.refreshNeeded) return
+        val kind=if(target==current.path)LoadKind.Refresh else LoadKind.Navigate
+        load(ReaderRequest(target,kind))
     }
     fun home(path: String) {
         if (_state.value.working) return
-        history.clear()
-        load(path, false)
+        val target=Routes.native(path)?:return
+        load(ReaderRequest(target,LoadKind.Home))
     }
     fun back(): Boolean {
-        if (_state.value.working) return true
+        val current=_state.value
+        if (current.working) return true
+        // Cancel a not-yet-displayed destination without popping the history of
+        // the page still on screen. Revalidate it before enabling mutations.
+        if(current.page!=null&&pendingRequest?.path?.let{it!=current.path}==true) {
+            load(ReaderRequest(current.path,LoadKind.Refresh))
+            return true
+        }
         val previous = history.removeLastOrNull() ?: return false
-        generation++;read?.cancel();usedPages.clear()
+        generation++;read?.cancel();pendingRequest=null;retryPagination=false;usedPages.clear()
         val page = previous.second
-        // Never restore another account's previously cached page.
-        if (page != null && page.viewer?.name == _state.value.viewer?.name) {
-            update { it.copy(path = previous.first,page = page,loading = false,refreshing = false,loadingMore = false,error = null,notice = null,canBack = history.isNotEmpty(),refreshNeeded = false,chatActive=false,chatActivityEpoch=0) }
-        } else load(previous.first,false)
+        // Never restore another account's previously cached page. A previous
+        // failed read or uncertain mutation requires fresh authorization first.
+        if (page != null && page.viewer?.name == current.viewer?.name && !current.refreshNeeded) {
+            usedPages+=page.path.substringBefore('#')
+            update { it.copy(path = page.path,page = page,loading = false,refreshing = false,loadingMore = false,error = null,notice = null,canBack = history.isNotEmpty(),refreshNeeded = false,chatActive=false,chatActivityEpoch=0,requestedPath=null,readerRetry=false) }
+        } else load(ReaderRequest(previous.first,LoadKind.Refresh))
         return true
     }
-    fun refresh() { if (!_state.value.working) load(_state.value.path, true) }
-    fun dismissMessage() = update { it.copy(error=null,notice=null) }
+    fun refresh() {
+        if (!_state.value.working) load(pendingRequest?:ReaderRequest(_state.value.path,LoadKind.Refresh))
+    }
+    fun retryReader() {
+        val current=_state.value
+        if(current.working||current.loading||current.refreshing||current.loadingMore||!current.readerRetry)return
+        if(retryPagination)more()else refresh()
+    }
+    fun dismissMessage() {
+        if(_state.value.readerRetry) {
+            // Dismissing a failed navigation abandons its destination. The
+            // displayed page remains read-only until its own explicit refresh.
+            pendingRequest=null;retryPagination=false
+            update { it.copy(error=null,notice=null,requestedPath=null,readerRetry=false,canBack=history.isNotEmpty()) }
+        } else update { it.copy(error=null,notice=null) }
+    }
 
-    private fun load(path: String, preserve: Boolean) {
-        val mine = ++generation
+    private fun invalidateReadAccess(e:SiteException,path:String) {
+        if(e.status==401){notifications.cancel();client.forgetSession()}
+        history.clear();usedPages.clear();pendingRequest=null;retryPagination=false
+        update { it.copy(path=path,viewer=if(e.status==401)null else it.viewer,page=null,loading=false,refreshing=false,loadingMore=false,
+            working=false,canBack=false,error=error(e),refreshNeeded=true,requestedPath=null,readerRetry=false,chatActive=false,chatActivityEpoch=0) }
+    }
+
+    private fun load(request:ReaderRequest) {
+        val mine=++generation
         read?.cancel()
-        usedPages.clear();usedPages += path.substringBefore('#')
-        update { s -> s.copy(path=path,page=if(preserve)s.page else null,loading=!preserve,refreshing=preserve,
-            loadingMore=false,error=null,notice=null,canBack=history.isNotEmpty(),chatActive=false,chatActivityEpoch=0) }
-        read = viewModelScope.launch {
+        pendingRequest=request;retryPagination=false
+        val before=_state.value
+        val samePage=before.page!=null&&before.path.substringBefore('#')==request.path.substringBefore('#')
+        update { s -> s.copy(path=if(s.page!=null)s.page.path else request.path,requestedPath=request.path,page=s.page,
+            loading=!samePage,refreshing=samePage,loadingMore=false,error=null,notice=null,
+            canBack=history.isNotEmpty()||(s.page!=null&&s.path!=request.path),readerRetry=false,chatActive=false,chatActivityEpoch=0) }
+        read=viewModelScope.launch {
             try {
-                val page = client.load(path)
-                if (mine != generation) return@launch
+                val page=client.load(request.path){mine==generation&&readerVisible}
+                if(mine!=generation)return@launch
+                val previous=_state.value
+                val sameActor=previous.viewer?.name==page.viewer?.name
                 freshIdentity(page)
-                update { it.copy(page=page,viewer=page.viewer,loading=false,refreshing=false,canBack=history.isNotEmpty(),refreshNeeded=false,
-                    chatActivityEpoch=if(path=="/"&&page.chatAvailable)mine else 0) }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                if (mine != generation) return@launch
-                if (e is SiteException && e.status == 401) {
-                    notifications.cancel();client.forgetSession();history.clear();usedPages.clear()
-                    update { it.copy(viewer=null,page=null,loading=false,refreshing=false,canBack=false,error=error(e),refreshNeeded=true) }
-                } else update { it.copy(loading=false,refreshing=false,error=error(e),refreshNeeded=true) }
+                when(request.kind) {
+                    LoadKind.Home->history.clear()
+                    LoadKind.Navigate->if(sameActor&&previous.page!=null&&previous.path!=page.path){
+                        history.addLast(previous.path to previous.page)
+                        while(history.size>24)history.removeFirst()
+                    }
+                    LoadKind.Refresh->Unit
+                }
+                usedPages.clear();usedPages+=page.path.substringBefore('#')
+                pendingRequest=null;retryPagination=false
+                update { it.copy(path=page.path,page=page,viewer=page.viewer,loading=false,refreshing=false,canBack=history.isNotEmpty(),refreshNeeded=false,
+                    requestedPath=null,readerRetry=false,chatActivityEpoch=if(page.path=="/"&&page.chatAvailable)mine else 0) }
+            } catch(e:CancellationException){throw e}
+            catch(e:Exception) {
+                if(mine!=generation)return@launch
+                if(e is SiteException&&e.status in setOf(401,403))invalidateReadAccess(e,request.path)
+                else update { s -> s.copy(loading=false,refreshing=false,error=error(e)+(if(s.page!=null&&s.path!=request.path)" Previous page kept." else ""),
+                    refreshNeeded=true,requestedPath=request.path,readerRetry=true,canBack=history.isNotEmpty()||(s.page!=null&&s.path!=request.path)) }
             }
         }
     }
@@ -101,38 +156,49 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
     }
     fun more() {
         val before = _state.value
-        if (before.loadingMore || before.loading || before.refreshing || before.working) return
+        if (before.loadingMore || before.loading || before.refreshing || before.working || before.refreshNeeded || pendingRequest!=null) return
         val next = when(val page=before.page) { is FeedPage -> page.next; is DirectoryPage -> page.next; else -> null } ?: return
         if (next.substringBefore('#') in usedPages) { update { it.copy(error="The site returned a repeated page; reload to continue.") }; return }
         val mine = generation
-        update { it.copy(loadingMore=true,error=null) }
+        retryPagination=false
+        update { it.copy(loadingMore=true,error=null,readerRetry=false) }
         read = viewModelScope.launch {
             try {
-                val loaded = client.load(next)
+                val loaded = client.load(next){mine==generation&&readerVisible}
                 if (mine != generation) return@launch
-                if (loaded.viewer?.name != before.viewer?.name) { history.clear();load(before.path,false);return@launch }
+                if (loaded.viewer?.name != before.viewer?.name) {
+                    // A fresh response belongs to a different or expired identity.
+                    // Clear the old private page before reloading the requested feed.
+                    freshIdentity(loaded)
+                    update{it.copy(page=null,viewer=loaded.viewer,loadingMore=false,refreshNeeded=true)}
+                    load(ReaderRequest(before.path,LoadKind.Home));return@launch
+                }
                 val combined = when {
                     before.page is FeedPage && loaded is FeedPage -> before.page.copy(items=(before.page.items+loaded.items).distinctBy { it.id },next=loaded.next,viewer=loaded.viewer,unreadIds=before.page.unreadIds+loaded.unreadIds)
                     before.page is DirectoryPage && loaded is DirectoryPage -> before.page.copy(communities=(before.page.communities+loaded.communities).distinctBy { it.path },next=loaded.next,viewer=loaded.viewer)
                     else -> throw ProtocolException("The next page has a different type.")
                 }
                 usedPages += next.substringBefore('#')
-                update { it.copy(page=combined,viewer=loaded.viewer,loadingMore=false) }
+                update { it.copy(page=combined,viewer=loaded.viewer,loadingMore=false,readerRetry=false) }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (mine==generation) update { it.copy(loadingMore=false,error=error(e)) } }
+            catch(e:Exception) {
+                if(mine!=generation)return@launch
+                if(e is SiteException&&e.status in setOf(401,403))invalidateReadAccess(e,before.path)
+                else {retryPagination=true;update{it.copy(loadingMore=false,error=error(e),readerRetry=true)}}
+            }
         }
     }
 
     fun login(name: String,key: String) {
         if (_state.value.working) return
-        notifications.cancel();generation++;read?.cancel();history.clear();usedPages.clear()
-        val target = _state.value.path
-        update { it.copy(working=true,loading=false,refreshing=false,loadingMore=false,error=null,notice=null) }
+        val target=pendingRequest?.path?:_state.value.path
+        notifications.cancel();generation++;read?.cancel();history.clear();usedPages.clear();pendingRequest=null;retryPagination=false
+        update { it.copy(working=true,loading=false,refreshing=false,loadingMore=false,error=null,notice=null,requestedPath=null,readerRetry=false) }
         viewModelScope.launch {
             try {
                 val viewer=client.login(name,key)
                 update { it.copy(viewer=viewer,page=null,working=false,canBack=false) }
-                load(target,false)
+                load(ReaderRequest(target,LoadKind.Home))
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { update { it.copy(working=false,error=error(e)) } }
         }
@@ -140,14 +206,14 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
     fun logout() {
         val viewer = _state.value.viewer ?: return
         if (_state.value.working) return
-        notifications.cancel();generation++;read?.cancel();history.clear();usedPages.clear()
-        update { it.copy(working=true,error=null,notice=null) }
+        notifications.cancel();generation++;read?.cancel();history.clear();usedPages.clear();pendingRequest=null;retryPagination=false
+        update { it.copy(working=true,error=null,notice=null,requestedPath=null,readerRetry=false,loading=false,refreshing=false,loadingMore=false) }
         viewModelScope.launch {
             var failure: String?=null
             try { client.logout(viewer) } catch (e: CancellationException) { client.forgetSession();throw e }
             catch (_: Exception) { failure="Signed out locally. The server sign-out could not be confirmed." }
             update { ReaderState(working=false,notice=failure) }
-            load("/",false)
+            load(ReaderRequest("/",LoadKind.Home))
             if(failure!=null) update { it.copy(notice=failure) }
         }
     }
@@ -173,19 +239,18 @@ class MzViewModel(application: Application): AndroidViewModel(application) {
         perform("Read acknowledgement sent."){client.markRead(viewer,ids);Inbox.UNREAD_PATH}
     }
     private fun perform(success: String, action: suspend ()->String?) {
-        generation++;read?.cancel()
-        update { it.copy(working=true,loadingMore=false,error=null,notice=null) }
+        generation++;read?.cancel();pendingRequest=null;retryPagination=false
+        update { it.copy(working=true,loadingMore=false,error=null,notice=null,requestedPath=null,readerRetry=false) }
         viewModelScope.launch {
             try {
                 val target=action() ?: _state.value.path
                 update { it.copy(working=false,notice=success,refreshNeeded=true) }
-                load(target,true)
+                load(ReaderRequest(target,LoadKind.Refresh))
                 update { it.copy(notice=success) }
             } catch(e:CancellationException){throw e}
             catch(e:Exception) {
                 if (e is SiteException && e.status == 401) {
-                    notifications.cancel();client.forgetSession();history.clear();usedPages.clear()
-                    update { it.copy(viewer=null,page=null,working=false,canBack=false,error=error(e),refreshNeeded=true) }
+                    invalidateReadAccess(e,_state.value.path)
                 } else update { it.copy(working=false,refreshNeeded=true,error=error(e)+" Reload before trying again; no request is retried automatically.") }
             }
         }
