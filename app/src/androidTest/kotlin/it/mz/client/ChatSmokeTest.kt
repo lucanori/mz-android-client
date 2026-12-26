@@ -2,11 +2,16 @@ package it.mz.client
 
 import androidx.compose.runtime.*
 import androidx.compose.material3.Text
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import android.view.KeyEvent
+import kotlinx.coroutines.awaitCancellation
 import it.mz.client.core.*
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -94,4 +99,105 @@ class ChatSmokeTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         waitFor("resume opens fresh foreground transport"){opened.get()==2&&calls.get()>stopped&&session.state.value.connected}
     }
+    @Test fun readerHostSystemBackReturnsOnceWhenIdle() {
+        val calls=AtomicInteger(0);val closed=AtomicInteger(0)
+        val returned=AtomicInteger(0);val readerBack=AtomicInteger(0)
+        val session=ChatSession({
+            object:ChatTransport {
+                override suspend fun enter(actor:String)=ChatTerms(actor,"fixture-token",1,8,480,1600,3)
+                override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage {
+                    calls.incrementAndGet()
+                    val line=ChatLine("100-1","fixture","Synthetic room message",listOf(RichBlock(listOf(RichSpan("Synthetic room message")))),List(6){0},null,false,false)
+                    return ChatPage(100,0,12,1,"100-1","100-1","fixture","100-1",false,false,listOf(line),emptyMap(),emptySet())
+                }
+                override fun close(){closed.incrementAndGet()}
+            }
+        },pollMillis=10_000)
+        compose.setContent {
+            MzTheme {
+                ReaderChatHost(actor="fixture",canReaderBack=true,onReaderBack={readerBack.incrementAndGet()},
+                    onReturnToReader={returned.incrementAndGet()},openLink={error("Unexpected navigation")},chatSessionOverride=session){openChat,_->
+                    Column {Text("Reader fixture");Button(onClick=openChat){Text("Open Home chat")}}
+                }
+            }
+        }
+        compose.onNodeWithText("Open Home chat").performClick()
+        waitFor("idle room is connected"){session.state.value.connected}
+        compose.onNodeWithText("Synthetic room message").assertExists()
+        // Deliver Android's actual Back key, not the toolbar button.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        waitFor("system Back restores reader and closes idle transport"){returned.get()==1&&closed.get()==1&&!session.state.value.running}
+        compose.onNodeWithText("Reader fixture").assertExists()
+        assertEquals(0,readerBack.get())
+        assertEquals(1,calls.get())
+        // The enclosing reader receives its own subsequent Back normally.
+        compose.runOnIdle {compose.activity.onBackPressedDispatcher.onBackPressed()}
+        assertEquals(1,readerBack.get())
+        assertEquals(1,returned.get())
+    }
+
+    @Test fun readerHostSystemBackCancelsBlockedRead() {
+        val calls=AtomicInteger(0);val canceled=AtomicBoolean(false);val closed=AtomicInteger(0)
+        val returned=AtomicInteger(0);val readerBack=AtomicInteger(0)
+        val session=ChatSession({
+            object:ChatTransport {
+                override suspend fun enter(actor:String)=ChatTerms(actor,"fixture-token",1,8,480,1600,3)
+                override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String):ChatPage {
+                    assertEquals(ChatAction.Read,action)
+                    calls.incrementAndGet()
+                    try {awaitCancellation()} finally {canceled.set(true)}
+                }
+                override fun close(){closed.incrementAndGet()}
+            }
+        },pollMillis=100)
+        compose.setContent {
+            MzTheme {
+                ReaderChatHost(actor="fixture",canReaderBack=true,onReaderBack={readerBack.incrementAndGet()},
+                    onReturnToReader={returned.incrementAndGet()},openLink={error("Unexpected navigation")},chatSessionOverride=session){openChat,_->
+                    Column {Text("Reader fixture");Button(onClick=openChat){Text("Open Home chat")}}
+                }
+            }
+        }
+        compose.onNodeWithText("Open Home chat").performClick()
+        waitFor("initial chat read is blocked"){calls.get()==1&&session.state.value.running}
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        waitFor("system Back cancels the real route's blocked read"){canceled.get()&&closed.get()==1&&returned.get()==1&&!session.state.value.running}
+        compose.onNodeWithText("Reader fixture").assertExists()
+        Thread.sleep(350)
+        assertEquals(1,calls.get())
+        assertEquals(0,readerBack.get())
+        assertTrue(session.state.value.log.lines.isEmpty())
+    }
+
+    @Test fun rapidBackCallbacksCannotRefreshOrPopTwice() {
+        val closed=AtomicInteger(0);val returned=AtomicInteger(0);val readerBack=AtomicInteger(0)
+        val session=ChatSession({
+            object:ChatTransport {
+                override suspend fun enter(actor:String)=ChatTerms(actor,"fixture-token",1,8,480,1600,3)
+                override suspend fun sync(terms:ChatTerms,action:ChatAction,cursor:String,revision:String)=
+                    ChatPage(100,0,12,1,"100-1","100-1","fixture","100-1",false,false,emptyList(),emptyMap(),emptySet())
+                override fun close(){closed.incrementAndGet()}
+            }
+        },pollMillis=10_000)
+        compose.setContent {
+            MzTheme {
+                ReaderChatHost(actor="fixture",canReaderBack=true,onReaderBack={readerBack.incrementAndGet()},
+                    onReturnToReader={returned.incrementAndGet()},openLink={},chatSessionOverride=session){openChat,_->
+                    Column{Text("Reader fixture");Button(onClick=openChat){Text("Open Home chat")}}
+                }
+            }
+        }
+        compose.onNodeWithText("Open Home chat").performClick()
+        waitFor("chat entered for rapid Back"){session.state.value.connected}
+        // Two dispatcher callbacks before Compose removes the previous handler.
+        compose.runOnIdle {
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        waitFor("rapid Back returns once"){returned.get()==1&&closed.get()==1&&!session.state.value.running}
+        compose.onNodeWithText("Reader fixture").assertExists()
+        assertEquals(0,readerBack.get())
+        assertEquals(1,returned.get())
+    }
+
 }

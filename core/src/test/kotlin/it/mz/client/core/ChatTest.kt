@@ -5,6 +5,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import java.util.concurrent.TimeUnit
 import kotlin.test.*
 
 class ChatTest {
@@ -235,6 +237,29 @@ class ChatTest {
             assertEquals(unknown,session.state.value.paidIntent)
             assertEquals(unknown.text,session.state.value.draft)
         } finally {job.cancelAndJoin()}
+    }
+
+    @Test fun realHttpReadIsCanceledWhenChatRouteLeaves():Unit=runBlocking {
+        MockWebServer().use { server->
+            val base=server.url("/")
+            val store=MemorySessionStore().apply{write("__Host-mz-session=session; path=/; httponly")}
+            server.enqueue(MockResponse().setBody(html()))
+            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+            val session=ChatSession({MzClient(base,SiteCookieJar(base,store))},pollMillis=100)
+            val job=launch{session.run("reader")}
+            try {
+                val entry=withContext(Dispatchers.IO){server.takeRequest(3,TimeUnit.SECONDS)}?:error("Missing chat entry")
+                assertEquals("/chat",entry.path)
+                val read=withContext(Dispatchers.IO){server.takeRequest(3,TimeUnit.SECONDS)}?:error("Missing blocked chat read")
+                assertEquals("/chat/sync",read.path)
+                withTimeout(3_000){job.cancelAndJoin()}
+                assertFalse(session.state.value.running)
+                assertFalse(session.state.value.connected)
+                assertTrue(session.state.value.log.lines.isEmpty())
+                delay(350)
+                assertEquals(2,server.requestCount)
+            } finally {job.cancelAndJoin()}
+        }
     }
 
 }

@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
@@ -117,17 +116,8 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     val state by model.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
     var login by remember { mutableStateOf(false) }
-    var enteredChatActor by remember { mutableStateOf<String?>(null) }
-    val chatOpen=enteredChatActor!=null&&enteredChatActor==state.viewer?.name
-    LaunchedEffect(state.viewer?.name,enteredChatActor){if(enteredChatActor!=null&&!chatOpen)enteredChatActor=null}
     val lifecycleOwner=LocalLifecycleOwner.current
     var activityChecked by remember{mutableLongStateOf(-1L)}
-    LaunchedEffect(state.chatActivityEpoch,chatOpen,lifecycleOwner) {
-        val epoch=state.chatActivityEpoch
-        if(!chatOpen&&epoch>0)lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            if(activityChecked!=epoch){activityChecked=epoch;model.checkChatActivity(epoch)}
-        }
-    }
     var confirmation by remember { mutableStateOf<ConfirmVote?>(null) }
     var reply by remember { mutableStateOf<CommentTarget?>(null) }
     var submittedComment by remember { mutableStateOf(false) }
@@ -137,18 +127,20 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         else if(vote==VoteAction.Save || vote==VoteAction.Undo) model.vote(item,vote)
         else confirmation=ConfirmVote(item,vote)
     }
-    BackHandler(enabled=!chatOpen&&(state.canBack || state.working)) { model.back() }
-    val chatActor=state.viewer?.name
-    if(chatOpen&&chatActor!=null) {
-        ChatScreen(chatActor,onClose={enteredChatActor=null;model.refresh()},link={openBrowser(context,it)})
-        return
+    ReaderChatHost(actor=state.viewer?.name,canReaderBack=state.canBack||state.working,onReaderBack={model.back()},
+        onReturnToReader=model::refresh,openLink={openBrowser(context,it)}){openChat,returningFromChat ->
+    LaunchedEffect(state.chatActivityEpoch,lifecycleOwner,returningFromChat) {
+        val epoch=state.chatActivityEpoch
+        if(epoch>0&&!returningFromChat)lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if(activityChecked!=epoch){activityChecked=epoch;model.checkChatActivity(epoch)}
+        }
     }
     LaunchedEffect(state.notice,state.working) {
         if(submittedComment && !state.working && state.notice?.startsWith("Comment sent.")==true) { reply=null;submittedComment=false }
     }
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Masthead(state,model,login={login=true},open={link(it)},openChat={if(state.viewer==null)login=true else enteredChatActor=state.viewer?.name})
+            Masthead(state,model,login={login=true},open={link(it)},openChat={if(state.viewer==null)login=true else openChat()})
             if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
             if(state.working) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -181,6 +173,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     reply?.let { target ->
         key(target) { CommentDialog(state.working,state.refreshNeeded,state.error, state.viewer?.name.orEmpty(),
             onDismiss={if(!state.working){reply=null;submittedComment=false}},onSubmit={body->submittedComment=true;model.comment(target,body)}) }
+    }
     }
 }
 
