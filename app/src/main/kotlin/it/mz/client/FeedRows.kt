@@ -45,8 +45,8 @@ private val scoreStyle=TextStyle(fontSize=12.sp,lineHeight=15.sp,fontFamily=Font
 internal fun scoreWidth(item:Item)=maxOf(36,(item.score?.toString()?.length?:1)*8+6).dp
 private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString()?.length?:1)*8+6).dp
 
-@Composable internal fun FeedDivider() {
-    HorizontalDivider(color=if(MaterialTheme.colorScheme.surface.luminance()<.5f)Color(0xFF414253)else Color(0xFFE4E3E8))
+@Composable internal fun FeedDivider(modifier:Modifier=Modifier) {
+    HorizontalDivider(modifier=modifier,color=if(MaterialTheme.colorScheme.surface.luminance()<.5f)Color(0xFF414253)else Color(0xFFE4E3E8))
 }
 @Composable internal fun FeedMore(busy:Boolean,more:()->Unit) {
     Box(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=5.dp),contentAlignment=Alignment.CenterStart) {

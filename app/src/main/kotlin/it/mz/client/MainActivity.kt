@@ -18,6 +18,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
@@ -284,9 +285,11 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                     ThreadComposer(page,enabled,composerDraft,updateComposer,reviewRoot,login)
                     if(page.comments.isEmpty())Empty(page.message?:"No comments yet.")
                 }
-                items(visible,key={"c${it.id}"}) { comment ->
+                itemsIndexed(visible,key={_,comment->"c${comment.id}"}) { index,comment ->
                     ThreadCommentRow(comment,comment.id in collapsed,enabled,link,action,reply,login,share,openExternal,{if(comment.id in collapsed)collapsed.remove(comment.id)else collapsed.add(comment.id)})
-                    FeedDivider()
+                    // Separate complete conversations, never a parent from its branch.
+                    // Newest is delivered flat by the server, so every following row is a root.
+                    if(visible.getOrNull(index+1)?.depth==0)FeedDivider(Modifier.testTag("thread-group-divider-${comment.id}"))
                 }
             }
         }

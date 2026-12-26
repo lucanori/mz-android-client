@@ -59,8 +59,8 @@ import it.mz.client.core.RichBlock
                 }
             } else {
                 val heading=block.kind==RichBlock.Kind.Heading
-                val style=if(detail)TextStyle(fontSize=if(heading&&block.headingLevel in 1..2)19.sp else if(heading)16.sp else 14.sp,
-                    lineHeight=if(heading&&block.headingLevel in 1..2)25.sp else 21.sp)
+                val style=if(detail)TextStyle(fontSize=if(heading&&block.headingLevel in 1..2)19.sp else if(heading)18.sp else 16.sp,
+                    lineHeight=if(heading&&block.headingLevel in 1..2)25.sp else 24.sp)
                     else if(compact)MaterialTheme.typography.bodyMedium.copy(fontSize=if(heading)16.sp else 14.sp,lineHeight=if(heading)21.sp else 20.sp)
                     else if(heading)MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium
                 Text(annotated,wrapper.then(if(detail&&heading)Modifier.padding(top=6.dp,bottom=3.dp)else Modifier),style=style,

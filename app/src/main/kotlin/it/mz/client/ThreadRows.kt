@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.mz.client.core.*
 
-private val titleStyle=TextStyle(fontSize=15.5.sp,lineHeight=21.sp,fontWeight=FontWeight.SemiBold)
-private val bodyStyle=TextStyle(fontSize=14.sp,lineHeight=21.sp)
+private val titleStyle=TextStyle(fontSize=18.sp,lineHeight=24.sp,fontWeight=FontWeight.SemiBold)
+private val bodyStyle=TextStyle(fontSize=16.sp,lineHeight=24.sp)
 private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
 
 @Composable internal fun ThreadLead(page:ThreadPage,enabled:Boolean,link:(String)->Unit,action:(Item,VoteAction)->Unit,
