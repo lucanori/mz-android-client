@@ -8,7 +8,7 @@ Download the signed APK and its SHA-256 checksum from [Releases](https://github.
 
 ## What works
 
-- Native top/latest stories, comments, community directory, search and discussion threads.
+- Native top/latest stories, comments, community directory, search and discussion threads, with compact mobile website-style feed rows and genuine score/bookmark controls. Share is available from the row menu; authorized Report links open the website without submitting a report.
 - Nested comments, text formatting and safe links, native profile and signed-in feed views.
 - Existing-account sign-in using an access key, sign-out, server-authorized voting, bookmarks and named replies. Cost-bearing actions require explicit confirmation.
 - Opt-in local unread-reply notifications. Off by default. When enabled, one best-effort WorkManager check every 15 minutes, with connected network and battery-not-low constraints, a 12-second deadline and only the first unread page. No retry bursts, background service, push provider, mining or automatic read receipts. Android may delay the check under Doze and battery policy. If several replies arrive at once, one generic notification opens the inbox; older unread replies remain accessible by opening the inbox. Notification content is hidden on the lock screen.

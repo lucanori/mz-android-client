@@ -6,7 +6,8 @@ data class Author(val name: String, val path: String? = null, val avatar: PixelA
 data class HeaderCommunity(val name:String,val path:String)
 data class Viewer(val name: String, val csrf: String, val balance: Int?, val avatar: PixelAvatar? = null,
     val unreadReplies:Boolean=false,val subscriptions:List<HeaderCommunity> = emptyList())
-data class Controls(val up: Boolean = false, val downCost: Int? = null, val undo: Boolean = false, val canSave: Boolean = false, val saved: Boolean = false)
+data class Controls(val up: Boolean = false, val downCost: Int? = null, val undo: Boolean = false, val canSave: Boolean = false, val saved: Boolean = false,
+    val voted:VoteAction? = null,val loginUp:Boolean=false,val loginDown:Boolean=false,val loginSave:Boolean=false,val canReport:Boolean=false)
 data class RichSpan(val text: String, val bold: Boolean = false, val italic: Boolean = false, val code: Boolean = false, val url: String? = null)
 data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph) {
     enum class Kind { Paragraph, Heading, Quote, Code, List }

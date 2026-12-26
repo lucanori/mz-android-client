@@ -13,7 +13,7 @@ from PIL import Image
 root = Path(__file__).resolve().parent
 source = root / 'source'
 out = root.parent / 'app/src/main/res/drawable-nodpi'
-icons = {'miniere': (24, 22), 'hat': (25, 14), **{f'header-{n}': (16,16) for n in ('search','mail','plus','sun','moon','system')}, 'header-chevron': (10,6)}
+icons = {'miniere': (24, 22), 'hat': (25, 14), **{f'header-{n}': (16,16) for n in ('search','mail','plus','sun','moon','system')}, 'header-chevron': (10,6), **{f'feed-{n}': (16,16) for n in ('up','down','bubble','save','saved','more','pin','external','share')}}
 def raster_icon(name, width, height):
     # Source paths consist entirely of integer orthogonal pixel contours.
     # Evaluate SVG's nonzero winding fill at each pixel center, no antialiasing.

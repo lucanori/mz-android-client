@@ -165,7 +165,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                 val page=state.page!!
                 PullToRefreshBox(isRefreshing=state.refreshing,onRefresh=model::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     key(state.path.substringBefore('#')) { PageContent(page,state,model::more,model::navigate,link,action,
-                        reply={reply=it;submittedComment=false},login={login=true},share={share(context,it)},markRead=model::markRead) }
+                        reply={reply=it;submittedComment=false},login={login=true},share={share(context,it)},markRead=model::markRead,openExternal={openBrowser(context,it)}) }
                 }
             }
         }
@@ -205,7 +205,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
 }
 
 @Composable internal fun PageContent(page:Page,state:ReaderState,more:()->Unit,navigate:(String)->Unit,link:(String)->Unit,
-    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit) {
+    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit,openExternal:(String)->Unit=link) {
     val lazy=rememberLazyListState()
     val collapsed=remember(page.path.substringBefore('#')){mutableStateListOf<Long>()}
     val thread=page as? ThreadPage
@@ -229,7 +229,9 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     LazyColumn(state=lazy,modifier=Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),contentPadding=PaddingValues(bottom=18.dp)) {
         when(page) {
             is FeedPage -> {
-                if(page.title!=null || page.profile!=null) item("heading") { ProfileHeading(page.title,page.profile) }
+                // The mobile website's Top/New/Comments/Search headings are visually hidden.
+                val primaryFeed=page.path.substringBefore('?').substringBefore('#') in setOf("/","/new","/comments","/search")
+                if(page.profile!=null || (page.title!=null&&!primaryFeed)) item("heading") { ProfileHeading(page.title,page.profile) }
                 if(page.path.startsWith("/replies")) item("inbox-tabs") {
                     InboxTabs(page.path,navigate)
                     if(page.unreadIds.isNotEmpty() && state.viewer!=null)TextButton(onClick=markRead,enabled=enabled,modifier=Modifier.padding(horizontal=10.dp)){Text("Mark ${page.unreadIds.size.coerceAtMost(100)} loaded replies read")}
@@ -237,12 +239,12 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                 if(page.items.isEmpty()) item("empty") { Empty(page.message ?: "Nothing here yet.") }
                 items(page.items,key={"item-${it.id}"}) { item ->
                     when(item) {
-                        is Story -> StoryRow(item,enabled,link,action,share)
-                        is Comment -> CommentRow(item,false,false,enabled,link,action,reply,share,{})
+                        is Story -> FeedStoryRow(item,enabled,link,action,login,share,openExternal)
+                        is Comment -> FeedCommentRow(item,enabled,link,action,reply,login,share,openExternal)
                     }
-                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.45f))
+                    FeedDivider()
                 }
-                if(page.next!=null) item("more") { More(state.loadingMore,more) }
+                if(page.next!=null) item("more") { FeedMore(state.loadingMore,more) }
             }
             is DirectoryPage -> {
                 item("title"){Text("Communities",Modifier.padding(14.dp),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)}
@@ -366,9 +368,9 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         }
     }
 }
-@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier) {
+@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier,compact:Boolean=false) {
     val colors=MaterialTheme.colorScheme
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(if(compact)4.dp else 8.dp)) {
         for(block in blocks) {
             val annotated=buildAnnotatedString {
                 for(span in block.spans) {
@@ -380,7 +382,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                 }
             }
             if(block.kind==RichBlock.Kind.Code) Text(annotated,Modifier.fillMaxWidth().background(colors.surfaceVariant).horizontalScroll(rememberScrollState()).padding(8.dp),fontFamily=FontFamily.Monospace,fontSize=13.sp,softWrap=false)
-            else Text(annotated,Modifier.fillMaxWidth().then(if(block.kind==RichBlock.Kind.Quote)Modifier.border(1.dp,colors.outline).padding(8.dp)else Modifier),style=if(block.kind==RichBlock.Kind.Heading)MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,fontWeight=if(block.kind==RichBlock.Kind.Heading)FontWeight.Bold else FontWeight.Normal)
+            else Text(annotated,Modifier.fillMaxWidth().then(if(block.kind==RichBlock.Kind.Quote)Modifier.border(1.dp,colors.outline).padding(8.dp)else Modifier),style=if(compact)MaterialTheme.typography.bodyMedium.copy(fontSize=if(block.kind==RichBlock.Kind.Heading)16.sp else 14.sp,lineHeight=if(block.kind==RichBlock.Kind.Heading)21.sp else 20.sp) else if(block.kind==RichBlock.Kind.Heading)MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,fontWeight=if(block.kind==RichBlock.Kind.Heading)FontWeight.Bold else FontWeight.Normal)
         }
     }
 }

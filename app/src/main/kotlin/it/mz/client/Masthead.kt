@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -36,7 +39,7 @@ private val Sun=Color(0xFFFFDC76)
 private val Ink=Color(0xFFE5E3FC)
 private val Mint=Color(0xFF8CE4BB)
 private val Line=Color(0xFF494570)
-private val RowHeight=39.dp
+private val RowHeight=36.dp
 
 internal data class HeaderArtwork(val sky:Int,val festive:Boolean)
 /** Static MIT upstream pixel frames; no scheduled animation or background work. */
@@ -146,8 +149,12 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
             }
             HorizontalDivider(Modifier.align(Alignment.BottomCenter),color=Line)
         }
-        Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=10.dp).testTag("mz-tabs"),verticalAlignment=Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min=RowHeight).testTag("mz-tabs")) {
+            // Approximate the mobile website's responsive gap in physical-phone dp:
+            // 14dp on narrow phones, growing to 23dp at the 412dp reference width.
+            val tabGap=(14f+(maxWidth.value-360f)*9f/52f).coerceIn(14f,23f).dp
+            Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(tabGap)) {
                 if(state.canBack) HeaderAction("Back",enabled,back){HeaderText("‹",Sun)}
                 val tabs=if(community==null) listOf("Top" to "/","New" to "/new","Comments" to "/comments")
                     else listOf("Top" to community,"New" to "$community?show=new","Comments" to "$community?show=comments")
@@ -155,7 +162,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                     val selected=if(community==null) current==path else state.path.substringBefore('#')==path
                     HeaderTab(label,selected,enabled,{navigate(path)})
                 }
-                val communitySelected=current=="/communities"||current=="/following"||community!=null
+                val communitySelected=current=="/communities"||current=="/following"
                 Box {
                     HeaderTab("Communities",communitySelected,enabled,{if(viewer?.subscriptions?.isNotEmpty()==true)communityMenu=true else navigate("/communities")},chevron=viewer?.subscriptions?.isNotEmpty()==true)
                     DropdownMenu(expanded=communityMenu&&viewer?.subscriptions?.isNotEmpty()==true,onDismissRequest={communityMenu=false}) {
@@ -179,6 +186,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                     },trailingIcon={if(theme==choice)Text("✓")},onClick={themeMenu=false;onTheme(choice)})
                 }
             }
+            }
         }
     }
 }
@@ -191,11 +199,16 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
         .semantics{contentDescription=label}.alpha(if(enabled)1f else .5f),contentAlignment=alignment){content()}
 }
 @Composable private fun HeaderTab(label:String,selected:Boolean,enabled:Boolean,onClick:()->Unit,chevron:Boolean=false) {
-    Box(Modifier.heightIn(min=RowHeight).selectable(selected=selected,enabled=enabled,role=Role.Tab,onClick=onClick),contentAlignment=Alignment.Center) {
+    Box(Modifier.heightIn(min=RowHeight).testTag("mz-tab-$label").selectable(selected=selected,enabled=enabled,role=Role.Tab,onClick=onClick)
+        .drawBehind {
+            if(selected) {
+                val line=3.dp.toPx()
+                drawRect(Sun,topLeft=Offset(0f,size.height-line),size=Size(size.width,line))
+            }
+        },contentAlignment=Alignment.Center) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
             HeaderText(label,if(selected)Sun else Ink)
             if(chevron)Pixel(R.drawable.mz_header_chevron,null,Modifier.size(10.dp,6.dp),tint=Mint)
         }
-        if(selected)Box(Modifier.align(Alignment.BottomCenter).matchParentSize().wrapContentHeight(Alignment.Bottom).height(3.dp).background(Sun))
     }
 }

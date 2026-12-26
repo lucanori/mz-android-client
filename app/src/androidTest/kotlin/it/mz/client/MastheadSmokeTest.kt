@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -36,11 +37,14 @@ class MastheadSmokeTest {
             val tabs=compose.onNodeWithTag("mz-tabs").getUnclippedBoundsInRoot()
             assertEquals(px.toFloat(),(header.right-header.left).value,1f)
             assertEquals(66f,(mast.bottom-mast.top).value,1f)
-            assertEquals(39f,(tools.bottom-tools.top).value,2f)
-            assertEquals(39f,(tabs.bottom-tabs.top).value,2f)
+            assertEquals(36f,(tools.bottom-tools.top).value,2f)
+            assertEquals(36f,(tabs.bottom-tabs.top).value,2f)
             assertEquals(mast.bottom.value,tools.top.value,1f)
             assertEquals(tools.bottom.value,tabs.top.value,1f)
-            assertTrue((header.bottom-header.top).value<=150f)
+            assertTrue((header.bottom-header.top).value<=140f)
+            val top=compose.onNodeWithTag("mz-tab-Top").getUnclippedBoundsInRoot()
+            val next=compose.onNodeWithTag("mz-tab-New").getUnclippedBoundsInRoot()
+            assertEquals(if(px>=412)23f else 14f,(next.left-top.right).value,1.5f)
             val account=compose.onNodeWithTag("mz-account").getUnclippedBoundsInRoot()
             val inbox=compose.onNodeWithTag("mz-inbox").getUnclippedBoundsInRoot()
             val name=compose.onNodeWithTag("mz-account-name",useUnmergedTree=true).getUnclippedBoundsInRoot()
@@ -69,7 +73,7 @@ class MastheadSmokeTest {
         compose.onNodeWithContentDescription("Play Miniere on website").performClick()
         compose.onNodeWithContentDescription("Submit on website").performClick()
         compose.onNodeWithText("Top").assertIsSelected()
-        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithTag("mz-tab-New").performTouchInput{click(center)}
         compose.onNodeWithText("Communities").performClick()
         compose.onNodeWithText("s/synthetic").performClick()
         compose.onNodeWithTag("mz-account").performClick()
@@ -86,7 +90,8 @@ class MastheadSmokeTest {
         }
         compose.onNodeWithTag("mz-chat").assertDoesNotExist()
         compose.onNodeWithText("Top").assertIsSelected()
-        compose.onNodeWithText("New").performClick()
+        compose.onNodeWithText("Communities").assertIsNotSelected()
+        compose.onNodeWithTag("mz-tab-New").performTouchInput{click(center)}
         compose.onNodeWithContentDescription("Submit on website").performClick()
         compose.runOnIdle {
             assertEquals("/s/synthetic?show=new",navigations.last())
@@ -108,4 +113,26 @@ class MastheadSmokeTest {
         assertEquals(R.drawable.mz_header_winter_dusk,frame("2026-12-26T14:54:00Z").sky)
         assertEquals(R.drawable.mz_header_ordinary_night,frame("2027-02-01T22:00:00Z").sky)
     }
+    @Test fun activeTabRendersActualGoldBottomPixelsAndMovesWithSelection() {
+        var current by mutableStateOf(state())
+        compose.setContent { MzTheme { Masthead(current,login={},navigate={current=state(path=it)},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={}) } }
+        fun bottomGoldFraction(label:String):Float {
+            val image=compose.onNodeWithTag("mz-tab-$label").captureToImage()
+            val pixels=image.toPixelMap()
+            // Verify the actual rendered bottom row, away from antialiased edges;
+            // gold text alone (as in the old broken implementation) cannot pass.
+            val y=image.height-2
+            val range=2 until image.width-2
+            assertTrue(range.count()>0)
+            return range.count{x->val c=pixels[x,y];c.red>.95f&&c.green>.80f&&c.blue in .38f..56f}.toFloat()/range.count()
+        }
+        compose.onNodeWithTag("mz-tab-Top").assertIsSelected()
+        assertTrue("Top underline not rendered",bottomGoldFraction("Top")>.8f)
+        assertTrue("Inactive New must not have underline",bottomGoldFraction("New")<.1f)
+        compose.onNodeWithTag("mz-tab-New").performTouchInput{click(center)}
+        compose.onNodeWithTag("mz-tab-New").assertIsSelected()
+        assertTrue("New underline not rendered",bottomGoldFraction("New")>.8f)
+        assertTrue("Previous Top underline still visible",bottomGoldFraction("Top")<.1f)
+    }
+
 }

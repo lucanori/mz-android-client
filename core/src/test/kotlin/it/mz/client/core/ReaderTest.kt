@@ -88,4 +88,21 @@ class ReaderTest {
         assertNull(HtmlParser.viewer(html.replace("href=\"/account\"", "href=\"/login\"")))
     }
 
+    @Test fun feedControlsRetainActualDirectionReportAndLoginGates() {
+        fun form(action:String,csrf:String="token",id:Long=20,disabled:Boolean=false)="""<form method="post" action="/vote"><input name="id" value="$id"><input name="csrf" value="$csrf"><button name="action" value="$action" ${if(disabled)"disabled" else ""}>action</button></form>"""
+        fun page(header:String,score:String,actions:String):Controls {
+            val body="""<article class="story" id="i20"><div class="score $score"><b>3</b>${if(score=="down")form("undo") else ""}</div>
+                <div class="story-main"><a class="headline" href="/item/20">Story</a><div class="meta">$actions</div></div></article>"""
+            return ((HtmlParser.page("$header<main id='main'>$body</main>","/") as FeedPage).items.single() as Story).controls
+        }
+        val valid=page(head,"down",form("report")+"<div class='save-share'>${form("save")}</div>")
+        assertEquals(VoteAction.Down,valid.voted);assertTrue(valid.undo);assertTrue(valid.canReport);assertTrue(valid.canSave)
+        val denied=page(head,"up down",form("report",csrf="wrong")+form("report",id=21)+form("report",disabled=true))
+        assertNull(denied.voted);assertFalse(denied.canReport);assertFalse(denied.undo);assertFalse(denied.loginSave)
+        val guestScore="""<a href="/login?next=%2F" aria-label="Log in to upvote">up</a><a href="https://foreign.invalid/login" aria-label="Log in to downvote">down</a>"""
+        val guestBody="""<article class="story" id="i20"><div class="score">$guestScore<b>3</b></div><div class="story-main"><a class="headline" href="/item/20">Story</a></div><div class="save-share"><a class="bookmark" href="/login?next=%2F" aria-label="Log in to save">Save</a></div></article>"""
+        val guest=((HtmlParser.page("<main id='main'>$guestBody</main>","/") as FeedPage).items.single() as Story).controls
+        assertTrue(guest.loginUp);assertFalse(guest.loginDown);assertTrue(guest.loginSave);assertFalse(guest.up);assertFalse(guest.canSave);assertFalse(guest.canReport)
+    }
+
 }

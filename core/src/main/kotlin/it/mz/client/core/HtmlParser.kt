@@ -77,7 +77,11 @@ object HtmlParser {
     }
 
     private fun controls(root: Element, score: Element?, id: Long, viewer: Viewer?): Controls {
-        if (viewer == null) return Controls()
+        fun loginLink(element:Element?,label:String):Boolean = element?.select("a[href]")?.any { link ->
+            link.attr("aria-label")==label && Routes.local(link.attr("href"))?.substringBefore('?')=="/login"
+        }==true
+        if (viewer == null) return Controls(loginUp=loginLink(score,"Log in to upvote"),loginDown=loginLink(score,"Log in to downvote"),
+            loginSave=loginLink(root.selectFirst(".save-share"),"Log in to save"))
         fun trusted(form: Element): Boolean = form.attr("action") == "/vote" && form.attr("method").equals("post", true) &&
             field(form, "id")?.toLongOrNull() == id && field(form, "csrf") == viewer.csrf
         val voting = score?.select("form[action=/vote]")?.singleOrNull()?.takeIf(::trusted)
@@ -85,7 +89,13 @@ object HtmlParser {
         val down = voting?.selectFirst("button[name=action][value=down]:not([disabled])")?.attr("data-cost")?.toIntOrNull()?.takeIf { it > 0 }
         val undo = voting?.selectFirst("button[name=action][value=undo]:not([disabled])") != null
         val save = root.select("form[action=/vote]").filter(::trusted).flatMap { it.select("button[name=action][value=save]:not([disabled])") }.singleOrNull()
-        return Controls(up, down, undo, save != null, save?.hasClass("marked") == true)
+        val voted=when {
+            score?.hasClass("up")==true&& !score.hasClass("down")->VoteAction.Up
+            score?.hasClass("down")==true&& !score.hasClass("up")->VoteAction.Down
+            else->null
+        }
+        val report=root.select("form[action=/vote]").filter(::trusted).flatMap{it.select("button[name=action][value=report]:not([disabled])")}.singleOrNull()!=null
+        return Controls(up,down,undo,save!=null,save?.hasClass("marked")==true,voted=voted,canReport=report)
     }
 
     private fun story(el: Element, current: String, viewer: Viewer?): Story? {
