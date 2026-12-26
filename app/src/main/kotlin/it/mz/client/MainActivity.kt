@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -34,22 +32,12 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
@@ -90,8 +78,6 @@ class MainActivity : ComponentActivity() {
 }
 
 private val Night=Color(0xFF1F1B48)
-private val Sun=Color(0xFFFFDC76)
-private val Sky=Color(0xFF372F81)
 private val light=lightColorScheme(primary=Color(0xFF5245A8),onPrimary=Color.White,
     surface=Color(0xFFFFFEFA),onSurface=Color(0xFF24243E),surfaceVariant=Color(0xFFF5F4FA),onSurfaceVariant=Color(0xFF63647A),
     background=Color(0xFFE7E6F0),onBackground=Color(0xFF24243E),outline=Color(0xFFC6C5D6))
@@ -126,6 +112,7 @@ private fun share(context: Context,url: String) {
 }
 
 private data class ConfirmVote(val item:Item,val action:VoteAction)
+private data class ReplyDraft(val target:CommentTarget,val initial:String="",val fromInline:Boolean=false)
 @Composable private fun MzApp(model:MzViewModel,theme:ThemeMode,onTheme:(ThemeMode)->Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
@@ -133,8 +120,11 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
     val lifecycleOwner=LocalLifecycleOwner.current
     var activityChecked by remember{mutableLongStateOf(-1L)}
     var confirmation by remember { mutableStateOf<ConfirmVote?>(null) }
-    var reply by remember { mutableStateOf<CommentTarget?>(null) }
-    var submittedComment by remember { mutableStateOf(false) }
+    val threadId=(state.page as? ThreadPage)?.id
+    // Drafts are memory-only and scoped to the exact visible discussion and actor.
+    var rootDraft by remember(threadId,state.viewer?.name){mutableStateOf("")}
+    var reply by remember(threadId,state.viewer?.name){mutableStateOf<ReplyDraft?>(null)}
+    var submittedComment by remember(threadId,state.viewer?.name){mutableStateOf(false)}
     val link:(String)->Unit = { url -> Routes.native(url,state.path)?.let(model::navigate) ?: openBrowser(context,url) }
     val action:(Item,VoteAction)->Unit = { item,vote ->
         if(state.viewer==null) login=true
@@ -150,7 +140,10 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         }
     }
     LaunchedEffect(state.notice,state.working) {
-        if(submittedComment && !state.working && state.notice?.startsWith("Comment sent.")==true) { reply=null;submittedComment=false }
+        if(submittedComment && !state.working && state.notice?.startsWith("Comment sent.")==true) {
+            if(reply?.fromInline==true)rootDraft=""
+            reply=null;submittedComment=false
+        }
     }
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -173,7 +166,8 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                 val page=state.page!!
                 PullToRefreshBox(isRefreshing=state.refreshing,onRefresh=model::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     key(state.path.substringBefore('#')) { PageContent(page,state,model::more,model::navigate,link,action,
-                        reply={reply=it;submittedComment=false},login={login=true},share={share(context,it)},markRead=model::markRead,openExternal={openBrowser(context,it)}) }
+                        reply={reply=ReplyDraft(it);submittedComment=false},login={login=true},share={share(context,it)},markRead=model::markRead,openExternal={openBrowser(context,it)},
+                        rootDraft=rootDraft,onRootDraft={rootDraft=it},reviewRoot={target,draft->reply=ReplyDraft(target,draft,true);submittedComment=false}) }
                 }
             }
         }
@@ -185,9 +179,14 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
             confirmButton={Button(onClick={confirmation=null;model.vote(c.item,c.action)}){Text("Confirm")}},
             dismissButton={TextButton(onClick={confirmation=null}){Text("Cancel")}})
     }
-    reply?.let { target ->
-        key(target) { CommentDialog(state.working,state.refreshNeeded,state.error, state.viewer?.name.orEmpty(),
-            onDismiss={if(!state.working){reply=null;submittedComment=false}},onSubmit={body->submittedComment=true;model.comment(target,body)}) }
+    reply?.let { draft ->
+        val current=state.page as? ThreadPage
+        val eligible=current?.reply==draft.target||current?.comments?.any{it.reply==draft.target}==true
+        key(draft.target) { CommentDialog(state.working,state.refreshNeeded||state.loading||state.refreshing||!eligible,state.error,state.viewer?.name.orEmpty(),
+            onDismiss={if(!state.working){reply=null;submittedComment=false}},onSubmit={body->
+                if(draft.fromInline)rootDraft=body
+                submittedComment=true;model.comment(draft.target,body)
+            },initialDraft=draft.initial,onDraftChanged={if(draft.fromInline)rootDraft=it}) }
     }
     }
 }
@@ -214,10 +213,14 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
 }
 
 @Composable internal fun PageContent(page:Page,state:ReaderState,more:()->Unit,navigate:(String)->Unit,link:(String)->Unit,
-    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit,openExternal:(String)->Unit=link) {
+    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit,openExternal:(String)->Unit=link,
+    rootDraft:String?=null,onRootDraft:(String)->Unit={},reviewRoot:(CommentTarget,String)->Unit={target,_->reply(target)}) {
     val lazy=rememberLazyListState()
     val collapsed=remember(page.path.substringBefore('#')){mutableStateListOf<Long>()}
     val thread=page as? ThreadPage
+    var localDraft by remember(thread?.id,thread?.viewer?.name){mutableStateOf("")}
+    val composerDraft=rootDraft?:localDraft
+    val updateComposer:(String)->Unit={if(rootDraft==null)localDraft=it else onRootDraft(it)}
     val visible=remember(thread?.comments,collapsed.toList()) {
         if(thread==null)emptyList() else {
             val byId=thread.comments.associateBy{it.id}
@@ -231,11 +234,19 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         }
     }
     val anchor=Routes.commentAnchor(state.path)
-    LaunchedEffect(anchor,thread?.id,visible.size) {
-        if(anchor!=null && thread!=null){val index=visible.indexOfFirst{it.id==anchor};if(index>=0)lazy.scrollToItem(index+1)}
+    LaunchedEffect(state.path,anchor,thread?.id,visible.size) {
+        if(thread!=null) {
+            if(anchor!=null) {
+                val byId=thread.comments.associateBy{it.id}
+                var parent=byId[anchor]?.parent;var steps=0
+                while(parent!=null&&steps++<thread.comments.size){collapsed.remove(parent);parent=byId[parent]?.parent}
+                val index=visible.indexOfFirst{it.id==anchor}
+                if(index>=0)lazy.scrollToItem(index+3)
+            } else if(state.path.substringAfter('#',"")=="comments")lazy.scrollToItem(1)
+        }
     }
     val enabled=!state.working && !state.loading && !state.refreshing && !state.refreshNeeded
-    LazyColumn(state=lazy,modifier=Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),contentPadding=PaddingValues(bottom=18.dp)) {
+    LazyColumn(state=lazy,modifier=Modifier.fillMaxSize().testTag("reader-list").background(MaterialTheme.colorScheme.surface),contentPadding=PaddingValues(bottom=18.dp)) {
         when(page) {
             is FeedPage -> {
                 // The mobile website's Top/New/Comments/Search headings are visually hidden.
@@ -267,25 +278,15 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
                 if(page.next!=null)item("more"){More(state.loadingMore,more)}
             }
             is ThreadPage -> {
-                item("thread-lead") {
-                    page.story?.let { StoryRow(it,enabled,link,action,share,detail=true) } ?: Empty("Discussion of a deleted story")
-                    if(page.body.isNotEmpty()) RichBody(page.body,link,Modifier.padding(horizontal=14.dp,vertical=6.dp))
-                    HorizontalDivider()
-                    FlowRow(Modifier.fillMaxWidth().padding(horizontal=10.dp),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.Center) {
-                        Text(page.count?.let{"$it comments"}?:"Comments",Modifier.align(Alignment.CenterVertically).padding(horizontal=4.dp),fontWeight=FontWeight.Bold)
-                        TextButton(onClick={navigate("/item/${page.id}")}){Text("Thread")}
-                        TextButton(onClick={navigate("/item/${page.id}?show=new")}){Text("Newest")}
-                        if(collapsed.isNotEmpty())TextButton(onClick={collapsed.clear()}){Text("Expand all")}
-                        if(page.reply!=null)page.reply?.let { target -> TextButton(onClick={reply(target)},enabled=enabled){Text("Comment · 1")} }
-                        else if(page.viewer==null && !page.closed)TextButton(onClick=login){Text("Log in to comment")}
-                    }
-                    if(page.closed)Empty("This discussion is closed.")
-                    else if(page.viewer!=null && page.reply==null)Empty("Commenting is unavailable under the site's current rules.")
+                item("thread-lead") { ThreadLead(page,enabled,link,action,login,share,openExternal) }
+                item("thread-tabs") { ThreadTabs(page,state.path,navigate,collapsed.isNotEmpty(),expandAll={collapsed.clear()}) }
+                item("thread-compose") {
+                    ThreadComposer(page,enabled,composerDraft,updateComposer,reviewRoot,login)
                     if(page.comments.isEmpty())Empty(page.message?:"No comments yet.")
                 }
                 items(visible,key={"c${it.id}"}) { comment ->
-                    CommentRow(comment,true,comment.id in collapsed,enabled,link,action,reply,share,{if(comment.id in collapsed)collapsed.remove(comment.id)else collapsed.add(comment.id)})
-                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.35f))
+                    ThreadCommentRow(comment,comment.id in collapsed,enabled,link,action,reply,login,share,openExternal,{if(comment.id in collapsed)collapsed.remove(comment.id)else collapsed.add(comment.id)})
+                    FeedDivider()
                 }
             }
         }
@@ -309,92 +310,6 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
 @Composable private fun Empty(text:String){Text(text,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)}
 @Composable private fun More(busy:Boolean,more:()->Unit){Box(Modifier.fillMaxWidth().padding(10.dp),contentAlignment=Alignment.Center){if(busy)CircularProgressIndicator(Modifier.size(26.dp))else OutlinedButton(onClick=more){Text("More")}}}
 
-@Composable private fun StoryRow(story:Story,enabled:Boolean,link:(String)->Unit,action:(Item,VoteAction)->Unit,share:(String)->Unit,detail:Boolean=false) {
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=13.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.Top) {
-        Score(story,enabled,action)
-        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-            if(story.pinned)Text("PINNED",fontSize=11.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-            Text(story.title,if(detail)Modifier.fillMaxWidth() else Modifier.fillMaxWidth().clickable{link(story.path)},style=if(detail)MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-            story.external?.let { external -> Text(story.domain?.let{"$it ↗"}?:"Open source ↗",Modifier.clickable{link(external)}.padding(vertical=4.dp),fontSize=13.sp,color=MaterialTheme.colorScheme.primary,textDecoration=TextDecoration.Underline) }
-            Byline(story.author,story.age,link,story.community)
-            FlowRow(horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.Center) {
-                if(!detail)TextButton(onClick={link(story.path)}){Text(story.commentCount?.let{"$it comments"}?:"Discussion")}
-                if(story.controls.canSave)TextButton(onClick={action(story,VoteAction.Save)},enabled=enabled){Text(if(story.controls.saved)"Saved" else "Save")}
-                TextButton(onClick={share(Routes.SITE+story.path)}){Text("Share")}
-            }
-        }
-    }
-}
-@Composable private fun Score(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit) {
-    Column(Modifier.widthIn(min=40.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        if(item.controls.up) TextButton(onClick={action(item,VoteAction.Up)},enabled=enabled,modifier=Modifier.size(48.dp).semantics{contentDescription="Upvote"},contentPadding=PaddingValues(0.dp)){Text("▲")}
-        Text(item.score?.toString()?:"—",fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.semantics{contentDescription="Score ${item.score?:"unavailable"}"})
-        if(item.controls.downCost!=null) TextButton(onClick={action(item,VoteAction.Down)},enabled=enabled,modifier=Modifier.size(48.dp).semantics{contentDescription="Downvote"},contentPadding=PaddingValues(0.dp)){Text("▼")}
-        if(item.controls.undo)TextButton(onClick={action(item,VoteAction.Undo)},enabled=enabled,modifier=Modifier.size(48.dp).semantics{contentDescription="Undo vote"},contentPadding=PaddingValues(0.dp)){Text("↶")}
-    }
-}
-@Composable private fun Byline(author:Author?,age:String,link:(String)->Unit,community:String?=null) {
-    FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-        if(author!=null) {
-            val modifier=author.path?.let{Modifier.clickable{link(it)}}?:Modifier
-            Row(modifier.padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                Avatar(author);Text(author.name,color=MaterialTheme.colorScheme.primary,fontSize=13.sp,fontWeight=FontWeight.Medium)
-                if(author.moderator)Text("MOD",fontSize=10.sp,fontWeight=FontWeight.Bold)
-            }
-        }
-        if(age.isNotBlank())Text(age,Modifier.align(Alignment.CenterVertically),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        if(community!=null)Text(community,Modifier.clickable{link(community)}.padding(vertical=4.dp),fontFamily=FontFamily.Monospace,fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
-    }
-}
-@Composable private fun CommentRow(comment:Comment,inThread:Boolean,collapsed:Boolean,enabled:Boolean,link:(String)->Unit,
-    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,share:(String)->Unit,toggle:()->Unit) {
-    val indent=if(inThread)comment.depth.coerceIn(0,6)*8 else 0
-    Column(Modifier.fillMaxWidth().padding(start=(12+indent).dp,end=12.dp,top=10.dp,bottom=8.dp)) {
-        if(!inThread)comment.source?.let { source -> Text(source,Modifier.clickable(enabled=comment.path!=null){comment.path?.let(link)}.padding(bottom=4.dp),color=MaterialTheme.colorScheme.primary,fontSize=13.sp,fontWeight=FontWeight.SemiBold) }
-        Row(verticalAlignment=Alignment.Top,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            Score(comment,enabled&&!collapsed,action)
-            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)){Byline(comment.author,comment.age,link)}
-                    if(inThread)TextButton(onClick=toggle,modifier=Modifier.size(48.dp).semantics{contentDescription=if(collapsed)"Expand comment" else "Collapse comment"},contentPadding=PaddingValues(0.dp)){Text(if(collapsed)"[+]" else "[−]",fontFamily=FontFamily.Monospace)}
-                }
-                if(collapsed)Text("Collapsed comment",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                else {
-                    when(comment.status){
-                        Comment.Status.Live -> RichBody(comment.body,link)
-                        Comment.Status.Deleted -> Text("This comment was deleted",fontStyle=FontStyle.Italic)
-                        Comment.Status.Moderated -> Text("This comment was hidden by a moderator",fontStyle=FontStyle.Italic)
-                        Comment.Status.Unavailable -> Text("This comment is unavailable",fontStyle=FontStyle.Italic)
-                    }
-                    FlowRow(horizontalArrangement=Arrangement.spacedBy(2.dp)) {
-                        if(!inThread)comment.path?.let { path -> TextButton(onClick={link(path)}){Text("Context")} }
-                        comment.reply?.let { target -> TextButton(onClick={reply(target)},enabled=enabled){Text("Reply · 1")} }
-                        if(comment.controls.canSave)TextButton(onClick={action(comment,VoteAction.Save)},enabled=enabled){Text(if(comment.controls.saved)"Saved" else "Save")}
-                        comment.path?.let { path -> TextButton(onClick={share(Routes.SITE+path)}){Text("Share")} }
-                    }
-                }
-            }
-        }
-    }
-}
-@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier,compact:Boolean=false) {
-    val colors=MaterialTheme.colorScheme
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(if(compact)4.dp else 8.dp)) {
-        for(block in blocks) {
-            val annotated=buildAnnotatedString {
-                for(span in block.spans) {
-                    val style=SpanStyle(fontWeight=if(span.bold)FontWeight.Bold else null,fontStyle=if(span.italic)FontStyle.Italic else null,
-                        fontFamily=if(span.code)FontFamily.Monospace else null)
-                    val url=span.url
-                    if(url!=null) withLink(LinkAnnotation.Clickable(url,TextLinkStyles(style=SpanStyle(color=colors.primary,textDecoration=TextDecoration.Underline)),linkInteractionListener={link(url)})){withStyle(style){append(span.text)}}
-                    else withStyle(style){append(span.text)}
-                }
-            }
-            if(block.kind==RichBlock.Kind.Code) Text(annotated,Modifier.fillMaxWidth().background(colors.surfaceVariant).horizontalScroll(rememberScrollState()).padding(8.dp),fontFamily=FontFamily.Monospace,fontSize=13.sp,softWrap=false)
-            else Text(annotated,Modifier.fillMaxWidth().then(if(block.kind==RichBlock.Kind.Quote)Modifier.border(1.dp,colors.outline).padding(8.dp)else Modifier),style=if(compact)MaterialTheme.typography.bodyMedium.copy(fontSize=if(block.kind==RichBlock.Kind.Heading)16.sp else 14.sp,lineHeight=if(block.kind==RichBlock.Kind.Heading)21.sp else 20.sp) else if(block.kind==RichBlock.Kind.Heading)MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium,fontWeight=if(block.kind==RichBlock.Kind.Heading)FontWeight.Bold else FontWeight.Normal)
-        }
-    }
-}
 @Composable private fun LoginDialog(onDismiss:()->Unit,onSubmit:(String,String)->Unit) {
     var name by remember{mutableStateOf("")};var key by remember{mutableStateOf("")}
     AlertDialog(onDismissRequest=onDismiss,title={Text("Log in to Macchina Zero")},text={
@@ -405,13 +320,14 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
         }
     },confirmButton={Button(onClick={val secret=key;key="";onSubmit(name,secret)},enabled=name.trim().length>=3&&key.isNotBlank()){Text("Log in")}},dismissButton={TextButton(onClick={key="";onDismiss()}){Text("Cancel")}})
 }
-@Composable private fun CommentDialog(busy:Boolean,refreshNeeded:Boolean,error:String?,name:String,onDismiss:()->Unit,onSubmit:(String)->Unit) {
-    var body by remember{mutableStateOf("")}
+@Composable internal fun CommentDialog(busy:Boolean,refreshNeeded:Boolean,error:String?,name:String,onDismiss:()->Unit,onSubmit:(String)->Unit,
+    initialDraft:String="",onDraftChanged:(String)->Unit={}) {
+    var body by remember(initialDraft){mutableStateOf(initialDraft)}
     AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text("Write a comment")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Posting as $name costs 1 streetcred. Review the text and the site's posting rules before submitting.")
-        OutlinedTextField(body,{if(it.codePointCount(0,it.length)<=4000)body=it},label={Text("Comment")},minLines=4,maxLines=8,enabled=!busy)
+        OutlinedTextField(body,{if(it.codePointCount(0,it.length)<=4000){body=it;onDraftChanged(it)}},modifier=Modifier.testTag("comment-dialog-field"),label={Text("Comment")},minLines=4,maxLines=8,enabled=!busy)
         Text("${body.codePointCount(0,body.length)}/4000",style=MaterialTheme.typography.bodySmall)
         if(error!=null)Text(error,color=MaterialTheme.colorScheme.error,fontSize=13.sp)
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    }},confirmButton={Button(onClick={onSubmit(body)},enabled=body.isNotBlank()&&!busy&&!refreshNeeded){Text("Comment · 1")}},dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("Cancel")}})
+    }},confirmButton={Button(onClick={onSubmit(body)},modifier=Modifier.testTag("comment-confirm"),enabled=body.isNotBlank()&&!busy&&!refreshNeeded){Text("Comment · 1")}},dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("Cancel")}})
 }

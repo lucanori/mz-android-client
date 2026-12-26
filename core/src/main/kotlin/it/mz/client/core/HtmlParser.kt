@@ -143,10 +143,25 @@ object HtmlParser {
         val source = direct(el, "source") ?: el.children().firstOrNull { it.hasClass("source") }
         val sourcePath = source?.attr("href")?.let { Routes.native(it, current) }
         val path = if (thread != null) "/item/$thread#c$id" else sourcePath?.let { p -> p.substringBefore('#') + "#c$id" }
+        fun sameThreadAnchor(link:Element?):String? {
+            if(thread==null||link==null)return null
+            return Routes.native(link.attr("href"),current)?.takeIf{Routes.storyId(it)==thread&&Routes.commentAnchor(it)?.let{anchor->anchor>0&&anchor!=id}==true}
+        }
+        val parentAnchor=meta?.selectFirst("a.parent-link[href]")?:meta?.select("a[href]")?.firstOrNull{text(it)=="parent"}
+        val parentLink=sameThreadAnchor(parentAnchor)
+        val nextBranch=sameThreadAnchor(meta?.selectFirst("a[aria-label='Next branch'][href]"))
+        // The real site's reply form is a sibling of .comment-content, in
+        // .comment-controls; validate the same exact CSRF/root/parent fields.
+        val composer=direct(row,"comment-controls")
+        val loginReply=viewer==null&&status==Comment.Status.Live&&thread!=null&&
+            composer?.select("details.composer a[href]")?.any{text(it)=="Log in to reply"&&Routes.local(it.attr("href"),current)?.substringBefore('?')=="/login"}==true
         return Comment(id, score?.selectFirst("b")?.text()?.toIntOrNull(), if (status == Comment.Status.Live) by else null, age,
             path, parent, ancestors.size, if (status == Comment.Status.Live) rich(body, current) else emptyList(), text(source), status,
             if (status == Comment.Status.Live) controls(row, score, id, viewer) else Controls(),
-            if (thread != null && status == Comment.Status.Live) reply(content.selectFirst("details.composer form[action=/comment]"), thread, id, viewer) else null)
+            if (thread != null && status == Comment.Status.Live) reply(composer?.selectFirst("details.composer form[action=/comment]"), thread, id, viewer) else null,
+            parentLink=parentLink,parentLabel=if(parentLink!=null)text(parentAnchor) else null,nextBranch=nextBranch,
+            originalPoster=status==Comment.Status.Live&&meta?.select(".tag")?.any{ text(it)=="OP" }==true,loginReply=loginReply,
+            sourceLink=sourcePath?.takeIf{thread==null||Routes.storyId(it)==thread})
     }
 
     fun page(html: String, path: String): Page {
@@ -168,7 +183,7 @@ object HtmlParser {
             val unique = comments.distinctBy { it.id }
             val composer = main.selectFirst(".thread-compose")
             return ThreadPage(path, viewer, id, story, lead.selectFirst("div.body")?.let { rich(it, path) }.orEmpty(), unique,
-                count(main.selectFirst(".thread-tabs h2")), reply(composer?.selectFirst("form[action=/comment]"), id, id, viewer),
+                main.selectFirst(".thread-tabs h2")?.text()?.let{Regex("^([0-9]+) comments?$").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull()}, reply(composer?.selectFirst("form[action=/comment]"), id, id, viewer),
                 composer?.text()?.contains("This discussion is closed.") == true, notice(doc),chatAvailable)
         }
         val next = main.select(".pager a").firstOrNull { it.text().startsWith("More", ignoreCase = true) }?.attr("href")?.let { Routes.native(it, path) }
@@ -194,45 +209,65 @@ object HtmlParser {
         return FeedPage(path, viewer, items, next, message, title, profile, unread,chatAvailable)
     }
 
-    /** Convert the site's safe rendered body to native text blocks, never HTML. */
+    /** Native structured text mirroring the site's CSS pre-wrap. TextNode.wholeText
+     * is already decoded by Jsoup: never flatten, trim or insert spaces between
+     * inline spans. Render the original line breaks, not markup or remote HTML. */
     fun rich(body: Element, current: String): List<RichBlock> {
-        val blocks = mutableListOf<RichBlock>()
-        val inline = mutableListOf<RichSpan>()
-        fun flush(kind: RichBlock.Kind = RichBlock.Kind.Paragraph) {
-            if (inline.any { it.text.isNotBlank() }) blocks += RichBlock(inline.toList(), kind)
+        data class Context(val kind:RichBlock.Kind=RichBlock.Kind.Paragraph,val indent:Int=0,val quoteDepth:Int=0,val headingLevel:Int=0)
+        data class Style(val bold:Boolean=false,val italic:Boolean=false,val code:Boolean=false,val url:String?=null)
+        val blocked=setOf("script","style","iframe","object","embed","svg","button","form","input","textarea","template","noscript")
+        val blocks=mutableListOf<RichBlock>()
+        val inline=mutableListOf<RichSpan>()
+        var active=Context()
+        fun normalized(text:String)=text.replace("\r\n","\n").replace('\r','\n')
+        fun flush() {
+            if(inline.isNotEmpty())blocks+=RichBlock(inline.toList(),active.kind,active.indent,active.quoteDepth,active.headingLevel)
             inline.clear()
         }
-        fun walk(node: Node, bold: Boolean = false, italic: Boolean = false, code: Boolean = false, link: String? = null) {
-            if (node is TextNode) {
-                val text = if (code) node.wholeText else node.wholeText.replace(Regex("[\\t\\r\\n ]+"), " ")
-                if (text.isNotEmpty()) inline += RichSpan(text, bold, italic, code, link)
+        fun append(value:String,style:Style,context:Context) {
+            if(value.isEmpty())return
+            if(context!=active){flush();active=context}
+            inline+=RichSpan(value,style.bold,style.italic,style.code,style.url)
+        }
+        fun codeText(node:Node,out:StringBuilder) {
+            if(node is TextNode){out.append(normalized(node.wholeText));return}
+            if(node !is Element||node.normalName() in blocked)return
+            if(node.normalName()=="br"){out.append('\n');return}
+            node.childNodes().forEach{codeText(it,out)}
+        }
+        fun walk(node:Node,style:Style=Style(),context:Context=Context()) {
+            if(node is TextNode){append(normalized(node.wholeText),style,context);return}
+            if(node !is Element)return
+            val tag=node.normalName()
+            if(tag in blocked)return
+            if(tag=="br"){append("\n",style,context);return}
+            if(tag=="hr"){flush();blocks+=RichBlock(emptyList(),RichBlock.Kind.Rule,context.indent,context.quoteDepth);return}
+            if(tag=="pre") {
+                flush();val value=StringBuilder().also{codeText(node,it)}.toString()
+                if(value.isNotEmpty())blocks+=RichBlock(listOf(RichSpan(value,code=true)),RichBlock.Kind.Code,context.indent,context.quoteDepth)
                 return
             }
-            if (node !is Element) return
-            val tag = node.normalName()
-            if (tag in setOf("script", "style", "iframe", "object", "embed", "svg", "button", "form", "input", "textarea")) return
-            if (tag == "br") { inline += RichSpan("\n", bold, italic, code, link); return }
-            if (tag == "pre") {
-                flush(); val value = node.wholeText(); if (value.isNotEmpty()) blocks += RichBlock(listOf(RichSpan(value, code = true)), RichBlock.Kind.Code); return
+            if(tag=="img"){node.attr("alt").takeIf(String::isNotBlank)?.let{append("[$it]",style.copy(italic=true),context)};return}
+            val nextStyle=Style(style.bold||tag in setOf("b","strong"),style.italic||tag in setOf("i","em"),style.code||tag=="code",
+                if(tag=="a")Routes.link(node.attr("href"),current)else style.url)
+            val nextContext=when(tag) {
+                "q","blockquote"->context.copy(kind=RichBlock.Kind.Quote,quoteDepth=(context.quoteDepth+1).coerceAtMost(8))
+                "ul","ol"->context.copy(kind=RichBlock.Kind.List,indent=(context.indent+1).coerceAtMost(8))
+                "li"->context.copy(kind=RichBlock.Kind.List,indent=context.indent.coerceAtLeast(1))
+                "p","div"->context
+                "h1","h2","h3","h4","h5","h6"->context.copy(kind=RichBlock.Kind.Heading,headingLevel=tag.last().digitToInt())
+                else->null
             }
-            if (tag == "img") { node.attr("alt").takeIf(String::isNotBlank)?.let { inline += RichSpan("[$it]", italic = true) }; return }
-            val kind = when (tag) {
-                "p", "div" -> RichBlock.Kind.Paragraph
-                "h1", "h2", "h3", "h4", "h5", "h6" -> RichBlock.Kind.Heading
-                "blockquote" -> RichBlock.Kind.Quote
-                "li" -> RichBlock.Kind.List
-                else -> null
+            if(nextContext!=null)flush()
+            val childrenContext=nextContext?:context
+            if(tag=="li") {
+                val prefix=if(node.parent()?.normalName()=="ol")"${node.elementSiblingIndex()+1}. " else if(childrenContext.indent>1)"◦ " else "• "
+                append(prefix,Style(),childrenContext)
             }
-            if (kind != null) flush()
-            if (tag == "li") {
-                val prefix = if (node.parent()?.normalName() == "ol") "${node.elementSiblingIndex()+1}. " else "• "
-                inline += RichSpan(prefix)
-            }
-            val href = if (tag == "a") Routes.link(node.attr("href"), current) else link
-            node.childNodes().forEach { walk(it, bold || tag in setOf("b", "strong"), italic || tag in setOf("i", "em"), code || tag == "code", href) }
-            if (kind != null) flush(kind)
+            node.childNodes().forEach {walk(it,nextStyle,childrenContext)}
+            if(nextContext!=null)flush()
         }
-        body.childNodes().forEach { walk(it) }
+        body.childNodes().forEach{walk(it)}
         flush()
         return blocks
     }

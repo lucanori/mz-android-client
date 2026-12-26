@@ -9,8 +9,8 @@ data class Viewer(val name: String, val csrf: String, val balance: Int?, val ava
 data class Controls(val up: Boolean = false, val downCost: Int? = null, val undo: Boolean = false, val canSave: Boolean = false, val saved: Boolean = false,
     val voted:VoteAction? = null,val loginUp:Boolean=false,val loginDown:Boolean=false,val loginSave:Boolean=false,val canReport:Boolean=false)
 data class RichSpan(val text: String, val bold: Boolean = false, val italic: Boolean = false, val code: Boolean = false, val url: String? = null)
-data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph) {
-    enum class Kind { Paragraph, Heading, Quote, Code, List }
+data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph, val indent:Int=0,val quoteDepth:Int=0,val headingLevel:Int=0) {
+    enum class Kind { Paragraph, Heading, Quote, Code, List, Rule }
     val plainText: String get() = spans.joinToString("") { it.text }
 }
 data class CommentTarget(val root: Long, val parent: Long)
@@ -32,6 +32,7 @@ data class Comment(
     override val id: Long, override val score: Int?, override val author: Author?, override val age: String,
     override val path: String?, val parent: Long?, val depth: Int, val body: List<RichBlock>,
     val source: String?, val status: Status, override val controls: Controls, val reply: CommentTarget?,
+    val parentLink:String?=null,val parentLabel:String?=null,val nextBranch:String?=null,val originalPoster:Boolean=false,val loginReply:Boolean=false,val sourceLink:String?=null,
 ): Item { enum class Status { Live, Deleted, Moderated, Unavailable } }
 
 data class Community(val name: String, val path: String, val postCount: String?)

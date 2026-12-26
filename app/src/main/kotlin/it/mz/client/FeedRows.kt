@@ -42,7 +42,7 @@ private val Night=Color(0xFF1F1B48)
 private val titleStyle=TextStyle(fontSize=14.sp,lineHeight=19.sp,fontWeight=FontWeight.SemiBold,letterSpacing=(-0.1).sp)
 private val metaStyle=TextStyle(fontSize=11.sp,lineHeight=15.sp)
 private val scoreStyle=TextStyle(fontSize=12.sp,lineHeight=15.sp,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.SemiBold)
-private fun scoreWidth(item:Item)=maxOf(36,(item.score?.toString()?.length?:1)*8+6).dp
+internal fun scoreWidth(item:Item)=maxOf(36,(item.score?.toString()?.length?:1)*8+6).dp
 private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString()?.length?:1)*8+6).dp
 
 @Composable internal fun FeedDivider() {
@@ -102,7 +102,8 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
     })else emptyMap())
 }
 
-@Composable private fun FeedByline(item:Item,link:(String)->Unit,community:String?,openExternal:(String)->Unit,share:(String)->Unit,includeActions:Boolean=true) {
+@Composable internal fun FeedByline(item:Item,link:(String)->Unit,community:String?,openExternal:(String)->Unit,share:(String)->Unit,
+    includeActions:Boolean=true,includeShare:Boolean=true,threadMeta:Boolean=false) {
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     val ink=MaterialTheme.colorScheme.onSurface
     FlowRow(verticalArrangement=Arrangement.Center,horizontalArrangement=Arrangement.spacedBy(5.dp),modifier=Modifier.fillMaxWidth().testTag("feed-byline-${item.id}")) {
@@ -114,6 +115,14 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
                 if(author.moderator) Text("MOD",style=metaStyle.copy(fontSize=9.sp,lineHeight=12.sp,fontWeight=FontWeight.Bold),color=MaterialTheme.colorScheme.onPrimary,modifier=Modifier.background(MaterialTheme.colorScheme.primary).padding(horizontal=2.dp))
             }
         }
+        if(threadMeta&&item is Comment) {
+            if(item.author==null)Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                Pixel(R.drawable.mz_deleted,null,Modifier.size(26.dp).clip(CircleShape))
+                Text(when(item.status){Comment.Status.Deleted->"deleted comment";Comment.Status.Moderated->"moderated comment";else->"unavailable comment"},style=metaStyle,color=muted)
+            }
+            if(item.originalPoster)Text("OP",Modifier.align(Alignment.CenterVertically),style=metaStyle.copy(fontFamily=FontFamily.Monospace),color=MaterialTheme.colorScheme.primary)
+            item.parentLink?.let{path->Text("↳ ${item.parentLabel?:"parent"}",Modifier.align(Alignment.CenterVertically).clickable(role=Role.Button){link(path)}.semantics{contentDescription="Go to parent comment"},style=metaStyle,color=MaterialTheme.colorScheme.primary)}
+        }
         if(item.age.isNotBlank()) {
             if(item.author!=null) Text("·",Modifier.align(Alignment.CenterVertically),style=metaStyle,color=muted)
             val path=item.path
@@ -123,14 +132,15 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
             Text("·",Modifier.align(Alignment.CenterVertically),style=metaStyle,color=muted)
             Text(community.removePrefix("/"),Modifier.align(Alignment.CenterVertically).clickable(role=Role.Button){link(community)},style=metaStyle.copy(fontFamily=FontFamily.Monospace),color=MaterialTheme.colorScheme.primary)
         }
+        if(threadMeta&&item is Comment)item.nextBranch?.let{path->Text("next ↓",Modifier.align(Alignment.CenterVertically).clickable(role=Role.Button){link(path)}.semantics{contentDescription="Next branch"},style=metaStyle,color=MaterialTheme.colorScheme.primary)}
         if(includeActions&&item.path!=null) {
             if(item.controls.canReport)Box(Modifier.align(Alignment.CenterVertically)){FeedReport(item,openExternal)}
-            Box(Modifier.align(Alignment.CenterVertically)){FeedOverflow(item,share)}
+            if(includeShare)Box(Modifier.align(Alignment.CenterVertically)){FeedOverflow(item,share)}
         }
     }
 }
 
-@Composable private fun FeedReport(item:Item,openExternal:(String)->Unit) {
+@Composable internal fun FeedReport(item:Item,openExternal:(String)->Unit) {
     val path=item.path?:return
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.heightIn(min=26.dp).clickable(role=Role.Button){openExternal(Routes.SITE+path)}.semantics{contentDescription="Report on website"},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
@@ -184,7 +194,7 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
     }
 }
 
-@Composable private fun CompactScore(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier=Modifier) {
+@Composable internal fun CompactScore(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier=Modifier,collapsed:Boolean=false) {
     val colors=MaterialTheme.colorScheme
     val c=item.controls
     val votedColor=if(c.voted==VoteAction.Up)if(colors.surface.luminance()<.5f)Color(0xFFFFB885)else Color(0xFFB24C2B)
@@ -194,9 +204,9 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
         val undoDown=c.undo&&c.voted==VoteAction.Down
         val upAction=when{undoUp->{ {action(item,VoteAction.Undo)} };c.up->{ {action(item,VoteAction.Up)} };c.loginUp->login;else->null}
         val downAction=when{undoDown->{ {action(item,VoteAction.Undo)} };c.downCost!=null->{ {action(item,VoteAction.Down)} };c.loginDown->login;else->null}
-        FeedVoteArrow(R.drawable.mz_feed_up,if(undoUp)"Undo vote" else if(c.loginUp)"Log in to upvote" else "Upvote",enabled,upAction,if(c.voted==VoteAction.Up)votedColor else colors.onSurfaceVariant,c.voted==VoteAction.Up,c.undo&&c.voted==null)
+        if(!collapsed)FeedVoteArrow(R.drawable.mz_feed_up,if(undoUp)"Undo vote" else if(c.loginUp)"Log in to upvote" else "Upvote",enabled,upAction,if(c.voted==VoteAction.Up)votedColor else colors.onSurfaceVariant,c.voted==VoteAction.Up,c.undo&&c.voted==null)
         Text(item.score?.toString()?:"—",style=scoreStyle,color=votedColor,maxLines=1,softWrap=false,modifier=Modifier.heightIn(min=16.dp).semantics{contentDescription="Score ${item.score?:"unavailable"}"})
-        FeedVoteArrow(R.drawable.mz_feed_down,if(undoDown)"Undo vote" else if(c.loginDown)"Log in to downvote" else "Downvote",enabled,downAction,if(c.voted==VoteAction.Down)votedColor else colors.onSurfaceVariant,c.voted==VoteAction.Down,false)
+        if(!collapsed)FeedVoteArrow(R.drawable.mz_feed_down,if(undoDown)"Undo vote" else if(c.loginDown)"Log in to downvote" else "Downvote",enabled,downAction,if(c.voted==VoteAction.Down)votedColor else colors.onSurfaceVariant,c.voted==VoteAction.Down,false)
     }
 }
 
@@ -209,7 +219,7 @@ private fun discussionWidth(story:Story)=maxOf(38,(story.commentCount?.toString(
     }
 }
 
-@Composable private fun FeedBookmark(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier,alignIconTop:Boolean=false) {
+@Composable internal fun FeedBookmark(item:Item,enabled:Boolean,action:(Item,VoteAction)->Unit,login:()->Unit,modifier:Modifier,alignIconTop:Boolean=false) {
     val c=item.controls
     if(!c.canSave&&!c.loginSave){Spacer(modifier);return}
     Box(modifier.clickable(enabled=enabled,role=Role.Button){if(c.loginSave)login()else action(item,VoteAction.Save)}.semantics{
