@@ -144,7 +144,10 @@ class MastheadSmokeTest {
         compose.onNodeWithText("Following").performClick()
         compose.runOnIdle{assertEquals(listOf("/following"),paths)}
         compose.onNodeWithText("Communities").performClick()
+        compose.onNodeWithTag("mz-community-menu").assertIsDisplayed()
+        compose.waitForIdle()
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("mz-menu-test-window").assertIsDisplayed()
         compose.onNodeWithTag("mz-community-menu").assertDoesNotExist()
         compose.runOnIdle{assertEquals(listOf("/following"),paths)}
         compose.onNodeWithText("Communities").performClick()

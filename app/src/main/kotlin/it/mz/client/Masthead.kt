@@ -1,6 +1,7 @@
 package it.mz.client
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
@@ -69,6 +70,9 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
     val context=LocalContext.current
     var accountMenu by remember { mutableStateOf(false) }
     var communityMenu by remember { mutableStateOf(false) }
+    // A native Popup normally consumes Back itself. During the brief focus
+    // handoff, the Activity may receive it instead; close only the open menu.
+    BackHandler(enabled=communityMenu){communityMenu=false}
     var themeMenu by remember { mutableStateOf(false) }
     val notificationSettings=remember(context){NotificationSettings(context)}
     var notificationsEnabled by remember { mutableStateOf(notificationSettings.enabled) }
