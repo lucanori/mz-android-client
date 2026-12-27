@@ -133,10 +133,12 @@ class MastheadSmokeTest {
         val windowX=compose.onNodeWithTag("mz-menu-test-window").fetchSemanticsNode().layoutInfo.coordinates.positionOnScreen().x
         val expectedX=windowX+with(compose.density){((actualWindow-measured)/2f).dp.toPx()}
         assertTrue("Centered actual popup: x=$actualX expected=$expectedX",actualX.isFinite()&&kotlin.math.abs(actualX-expectedX)<=with(compose.density){3.dp.toPx()})
-        val main=compose.onNodeWithText("Macchina Zero").getUnclippedBoundsInRoot()
-        val subtitle=compose.onNodeWithText("Main feed").getUnclippedBoundsInRoot()
-        assertTrue("Subtitle inline",subtitle.left.value>=main.right.value-1f)
-        assertTrue(kotlin.math.abs((main.top.value+main.bottom.value)-(subtitle.top.value+subtitle.bottom.value))<=4f)
+        // The clickable destination merges its label and subtitle. Measure
+        // their actual unmerged text nodes, not the same containing row twice.
+        val main=compose.onNodeWithText("Macchina Zero",useUnmergedTree=true).getUnclippedBoundsInRoot()
+        val subtitle=compose.onNodeWithText("Main feed",useUnmergedTree=true).getUnclippedBoundsInRoot()
+        assertTrue("Subtitle inline: main=$main subtitle=$subtitle",subtitle.left.value>=main.right.value-1f)
+        assertTrue("Subtitle vertically aligned: main=$main subtitle=$subtitle",kotlin.math.abs((main.top.value+main.bottom.value)-(subtitle.top.value+subtitle.bottom.value))<=4f)
         compose.onNodeWithText("Main feed").assertIsDisplayed()
         compose.onNodeWithText("All subscriptions").assertIsDisplayed()
         compose.onNodeWithText("Following").performClick()
