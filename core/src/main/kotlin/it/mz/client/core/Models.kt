@@ -39,7 +39,8 @@ data class Comment(
 
 data class Community(val name: String, val path: String, val postCount: String?)
 data class CommunityStory(val community:String,val communityPath:String,val title:String,val path:String,val age:String?,val commentCount:Int?)
-data class Profile(val name: String, val description: String?, val avatar: PixelAvatar?)
+data class ProfileWebsite(val url:String,val label:String)
+data class Profile(val name: String, val description: String?, val avatar: PixelAvatar?,val website:ProfileWebsite?=null)
 sealed interface Page { val path: String; val viewer: Viewer?; val message: String?; val chatAvailable:Boolean get()=false }
 data class FeedPage(override val path: String, override val viewer: Viewer?, val items: List<Item>, val next: String?,
     override val message: String?, val title: String?, val profile: Profile? = null, val unreadIds: Set<Long> = emptySet(), override val chatAvailable:Boolean=false,val communityStories:List<CommunityStory> = emptyList()): Page

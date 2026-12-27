@@ -34,6 +34,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -117,8 +120,18 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
 @Composable private fun MzApp(model:MzViewModel,theme:ThemeMode,onTheme:(ThemeMode)->Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val context=LocalContext.current
+    val installedVersion=remember(context){context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()}
+    val updates=remember(context){ReleaseUpdateChecker(UpdatePreference(context),ReleaseLookup()::latest)}
+    var availableUpdate by remember(updates,installedVersion){mutableStateOf(updates.cached(installedVersion))}
     var login by remember { mutableStateOf(false) }
     val lifecycleOwner=LocalLifecycleOwner.current
+    // No timer, WorkManager, or dependency on MZ reader/chat/network. The
+    // lifecycle cancels an in-flight metadata call when the app leaves foreground.
+    LaunchedEffect(updates,installedVersion,lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED){
+            availableUpdate=updates.check(installedVersion)
+        }
+    }
     var activityChecked by remember{mutableLongStateOf(-1L)}
     var confirmation by remember { mutableStateOf<ConfirmVote?>(null) }
     val threadId=(state.page as? ThreadPage)?.id
@@ -149,7 +162,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
     Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Masthead(state,login={login=true},navigate=model::home,back={model.back()},logout=model::logout,
-                open=link,openChat={if(state.viewer==null)login=true else openChat()},theme=theme,onTheme=onTheme)
+                open=link,openChat={if(state.viewer==null)login=true else openChat()},theme=theme,onTheme=onTheme,update=availableUpdate)
             if(state.error!=null) MessageBar(state.error!!,true,model::dismissMessage,retry=if(state.readerRetry&&state.page!=null)model::retryReader else null)
             if(state.notice!=null) MessageBar(state.notice!!,false,model::dismissMessage)
             if(state.working||(state.loading&&state.page!=null)) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -239,7 +252,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
             is FeedPage -> {
                 // The mobile website's Top/New/Comments/Search headings are visually hidden.
                 val primaryFeed=page.path.substringBefore('?').substringBefore('#') in setOf("/","/new","/comments","/search")
-                if(page.profile!=null || (page.title!=null&&!primaryFeed)) item("heading") { ProfileHeading(page.title,page.profile) }
+                if(page.profile!=null || (page.title!=null&&!primaryFeed)) item("heading") { ProfileHeading(page.title,page.profile,openExternal) }
                 if(page.path.startsWith("/replies")) item("inbox-tabs") {
                     InboxTabs(page.path,navigate)
                     if(page.unreadIds.isNotEmpty() && state.viewer!=null)TextButton(onClick=markRead,enabled=enabled,modifier=Modifier.padding(horizontal=10.dp)){Text("Mark ${page.unreadIds.size.coerceAtMost(100)} loaded replies read")}
@@ -294,13 +307,25 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
         for((label,mode)in tabs) FilterChip(selected=path.contains("show=$mode"),onClick={navigate("/replies?show=$mode")},label={Text(label)})
     }
 }
-@Composable private fun ProfileHeading(title:String?,profile:Profile?) {
+@Composable private fun ProfileHeading(title:String?,profile:Profile?,openExternal:(String)->Unit) {
     Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(profile!=null)Avatar(Author(profile.name,avatar=profile.avatar))
             Text(profile?.name ?: title.orEmpty(),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         }
-        profile?.description?.let{Text(it,style=MaterialTheme.typography.bodyMedium)}
+        profile?.description?.let{Text(it,Modifier.fillMaxWidth().testTag("profile-description"),fontSize=16.sp,lineHeight=24.sp)}
+        profile?.website?.let{website->
+            // A dedicated profile website always opens the chosen browser,
+            // including same-origin addresses; no background fetch or mutation.
+            val colors=MaterialTheme.colorScheme
+            Box(Modifier.fillMaxWidth().heightIn(min=44.dp).clickable(role=Role.Button){openExternal(website.url)}
+                .semantics{contentDescription="Open website ${website.label}"}.testTag("profile-website"),contentAlignment=Alignment.TopStart) {
+                Row(Modifier.padding(top=2.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+                    Pixel(R.drawable.mz_feed_external,null,Modifier.size(16.dp),tint=colors.primary)
+                    Text(website.label,Modifier.weight(1f,fill=false),fontSize=14.sp,lineHeight=20.sp,color=colors.primary)
+                }
+            }
+        }
     }
 }
 @Composable private fun Empty(text:String){Text(text,Modifier.fillMaxWidth().padding(16.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium)}

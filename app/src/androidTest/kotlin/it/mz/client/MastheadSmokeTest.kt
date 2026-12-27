@@ -72,6 +72,50 @@ class MastheadSmokeTest {
         }
     }
 
+    @Test fun updateIconMatchesApprovedSlotAndPreservesAccountAtPhoneWidths() {
+        var width by mutableIntStateOf(320)
+        var current by mutableStateOf(state())
+        var update by mutableStateOf<StableRelease?>(StableRelease.parse("v0.2.11"))
+        var theme by mutableStateOf(ThemeMode.Light)
+        val external=mutableListOf<String>()
+        compose.setContent { MzTheme(theme) { Box(Modifier.requiredWidth(width.dp)) {
+            Masthead(current,login={},navigate={},back={},logout={},open={external+=it},openChat={},theme=theme,onTheme={},update=update)
+        } } }
+        for(dp in listOf(320,360,412,430)) {
+            compose.runOnIdle{width=dp;theme=if(dp==320)ThemeMode.Light else ThemeMode.Dark}
+            val icon=compose.onNodeWithTag("mz-update").getUnclippedBoundsInRoot()
+            val glyph=compose.onNodeWithTag("mz-update-glyph",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            val inbox=compose.onNodeWithTag("mz-inbox").getUnclippedBoundsInRoot()
+            val account=compose.onNodeWithTag("mz-account").getUnclippedBoundsInRoot()
+            val avatar=compose.onNodeWithTag("mz-account-avatar",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            val balance=compose.onNodeWithTag("mz-balance",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            val coin=compose.onNodeWithTag("mz-account-coin",useUnmergedTree=true).getUnclippedBoundsInRoot()
+            assertEquals(2f,(icon.left-inbox.right).value,1.5f)
+            assertEquals(if(dp<350)28f else 32f,(icon.right-icon.left).value,1f)
+            assertEquals(18f,(glyph.right-glyph.left).value,1f)
+            assertEquals(18f,(glyph.bottom-glyph.top).value,1f)
+            assertTrue(account.left.value>=icon.right.value-1f)
+            assertEquals(24f,(avatar.right-avatar.left).value,1f)
+            assertTrue("Balance must retain actual seven digits",(balance.right-balance.left).value>=45f)
+            assertEquals(12f,(coin.right-coin.left).value,1f)
+            assertTrue(coin.right.value<=account.right.value+1f)
+            compose.onNodeWithText("1234567",useUnmergedTree=true).assertExists()
+            compose.onNodeWithTag("mz-update").assertHasClickAction()
+        }
+        // Actual painted pixels, not just a content description or invisible glyph.
+        val bitmap=compose.onNodeWithTag("mz-update").captureToImage().toPixelMap()
+        assertTrue((0 until bitmap.width).any{x->(0 until bitmap.height).any{y->
+            val c=bitmap[x,y];c.red in .53f..56f&&c.green in .88f..92f&&c.blue in .71f..75f
+        }})
+        compose.onNodeWithTag("mz-update").performTouchInput{click(center)}
+        compose.runOnIdle{assertEquals(listOf("https://github.com/lucanori/mz-android-client/releases/tag/v0.2.11"),external);current=state(null)}
+        compose.onNodeWithTag("mz-inbox").assertDoesNotExist()
+        compose.onNodeWithTag("mz-update").assertHasClickAction()
+        compose.onNodeWithTag("mz-account").assertExists()
+        compose.runOnIdle{update=null}
+        compose.onNodeWithTag("mz-update").assertDoesNotExist()
+    }
+
     @Test fun signedInHeaderMatchesNativeAndExternalDestinations() {
         val navigations=mutableListOf<String>();val external=mutableListOf<String>();var chat=0;var login=0
         var theme by mutableStateOf(ThemeMode.System)

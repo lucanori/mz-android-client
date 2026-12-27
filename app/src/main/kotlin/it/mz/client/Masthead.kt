@@ -66,7 +66,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
 }
 
 @Composable internal fun Masthead(state:ReaderState,login:()->Unit,navigate:(String)->Unit,back:()->Unit,logout:()->Unit,
-    open:(String)->Unit,openChat:()->Unit,theme:ThemeMode,onTheme:(ThemeMode)->Unit) {
+    open:(String)->Unit,openChat:()->Unit,theme:ThemeMode,onTheme:(ThemeMode)->Unit,update:StableRelease?=null) {
     val context=LocalContext.current
     var accountMenu by remember { mutableStateOf(false) }
     var communityMenu by remember { mutableStateOf(false) }
@@ -133,17 +133,20 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                 if(viewer!=null) HeaderAction(if(viewer.unreadReplies)"Unread replies" else "Replies",enabled,{navigate(Inbox.UNREAD_PATH)},Modifier.width(toolWidth).testTag("mz-inbox")) {
                     Pixel(R.drawable.mz_header_mail,null,Modifier.size(16.dp),tint=if(viewer.unreadReplies)Color(0xFFFF983D) else Ink)
                 }
+                if(update!=null) HeaderAction("Update available: ${update.tag}",enabled,{open(update.page)},Modifier.width(toolWidth).testTag("mz-update")) {
+                    Pixel(R.drawable.mz_header_update,null,Modifier.size(18.dp).testTag("mz-update-glyph"),tint=Mint)
+                }
                 Box(Modifier.weight(1f),contentAlignment=Alignment.CenterEnd) {
                     HeaderAction(if(viewer==null)"Log in" else "Account, ${viewer.name}${viewer.balance?.let{", $it streetcred"}.orEmpty()}",enabled,
                         {if(viewer==null)login() else accountMenu=true},Modifier.fillMaxWidth().testTag("mz-account"),alignment=Alignment.CenterEnd) {
                         if(viewer==null)HeaderText("Log in",Ink)
                         else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.End) {
-                            Avatar(Author(viewer.name,avatar=viewer.avatar),Modifier.size(24.dp).clip(CircleShape));Spacer(Modifier.width(4.dp))
+                            Avatar(Author(viewer.name,avatar=viewer.avatar),Modifier.size(24.dp).clip(CircleShape).testTag("mz-account-avatar"));Spacer(Modifier.width(4.dp))
                             Text(viewer.name,color=Ink,fontFamily=FontFamily.Monospace,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,maxLines=1,softWrap=false,
                                 overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f,fill=false).testTag("mz-account-name"))
                             viewer.balance?.let { balance ->
                                 Spacer(Modifier.width(4.dp));HeaderText(balance.toString(),Mint,Modifier.testTag("mz-balance"))
-                                Spacer(Modifier.width(3.dp));Pixel(R.drawable.mz_coin,null,Modifier.size(12.dp))
+                                Spacer(Modifier.width(3.dp));Pixel(R.drawable.mz_coin,null,Modifier.size(12.dp).testTag("mz-account-coin"))
                             }
                         }
                     }

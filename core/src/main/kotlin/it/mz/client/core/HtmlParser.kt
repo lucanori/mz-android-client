@@ -245,7 +245,17 @@ object HtmlParser {
             return DirectoryPage(path, viewer, entries, next, if (entries.isEmpty()) notice(doc) else null,chatAvailable)
         }
         val profile = main.selectFirst(".bar.profile")?.let { p ->
-            text(p.selectFirst("h1 span"))?.let { Profile(it, text(p.selectFirst(".bio")), avatar(p)) }
+            text(p.selectFirst("h1 span"))?.let { name ->
+                // The public profile template renders the optional bio paragraph
+                // and website anchor as independent direct children. Never fold
+                // the website into the bio, or treat a URL in bio text as a field.
+                val bio=p.select(".bio").singleOrNull()
+                val description=bio?.children()?.filter{it.tagName()=="p"}?.singleOrNull()?.wholeText()
+                    ?.replace("\r\n","\n")?.replace('\r','\n')?.takeIf{it.isNotBlank()}
+                val website=bio?.children()?.filter{it.tagName()=="a"&&it.hasAttr("href")}?.singleOrNull()
+                    ?.attr("href")?.let(Routes::profileWebsite)
+                Profile(name,description,avatar(p),website)
+            }
         }
         val articles = main.select("article.story, article.comment")
         val items = articles.mapNotNull { if (it.hasClass("story")) story(it, path, viewer) else comment(it, path, viewer, null) }.distinctBy { it.id }
