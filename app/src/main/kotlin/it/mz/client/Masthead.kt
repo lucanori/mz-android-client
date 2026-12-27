@@ -3,6 +3,8 @@ package it.mz.client
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -31,7 +33,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.unit.sp
 import it.mz.client.core.*
 import java.time.ZonedDateTime
@@ -94,6 +103,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
         BoxWithConstraints(Modifier.fillMaxWidth().testTag("mz-tools")) {
             val narrow=maxWidth<350.dp
             val toolWidth=if(narrow)28.dp else 32.dp
+            val showSubmitLabel=maxWidth>=600.dp
             Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(2.dp)) {
                 HeaderAction("Play Miniere on website",enabled,{open(Routes.SITE+"/miniere")},Modifier.width(toolWidth).testTag("mz-miniere")) {
                     Pixel(R.drawable.mz_miniere,null,Modifier.size(22.dp,20.dp))
@@ -107,10 +117,13 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                 HeaderAction("Search stories",enabled,{navigate("/search")},Modifier.width(toolWidth).testTag("mz-search")) {
                     Pixel(R.drawable.mz_header_search,null,Modifier.size(18.dp),tint=Ink)
                 }
-                HeaderAction("Submit on website",enabled,{open(Routes.SITE+(community?.plus("/submit")?:"/submit"))},Modifier.testTag("mz-submit")) {
-                    Row(Modifier.background(Sun).padding(horizontal=5.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                HeaderAction(if(community==null)"Submit to Home on website" else "Submit to ${community.removePrefix("/")} on website",enabled,
+                    {open(Routes.SITE+(community?.plus("/submit")?:"/submit"))},Modifier.widthIn(min=44.dp).testTag("mz-submit")) {
+                    if(showSubmitLabel)Row(Modifier.background(Sun).padding(horizontal=5.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                         Pixel(R.drawable.mz_header_plus,null,Modifier.size(13.dp),tint=Night)
-                        if(!narrow) HeaderText("Submit",Night)
+                        HeaderText("Submit",Night)
+                    } else Box(Modifier.size(26.dp).background(Sun).testTag("mz-submit-icon"),contentAlignment=Alignment.Center) {
+                        Pixel(R.drawable.mz_header_plus,null,Modifier.size(16.dp),tint=Night)
                     }
                 }
                 if(viewer!=null) HeaderAction(if(viewer.unreadReplies)"Unread replies" else "Replies",enabled,{navigate(Inbox.UNREAD_PATH)},Modifier.width(toolWidth).testTag("mz-inbox")) {
@@ -160,6 +173,7 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
             // is measured wider (e.g. split screen or a synthetic test viewport).
             val windowWidth=LocalConfiguration.current.screenWidthDp.dp
             val menuWidth=(minOf(maxWidth,windowWidth)-20.dp).coerceIn(0.dp,490.dp)
+            val menuHeight=(LocalConfiguration.current.screenHeightDp.dp-190.dp).coerceIn(120.dp,520.dp)
             Row(Modifier.fillMaxWidth().heightIn(min=RowHeight).padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(tabGap)) {
                 if(state.canBack) HeaderAction("Back",enabled,back){HeaderText("‹",Sun)}
@@ -172,7 +186,11 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                 val communitySelected=current=="/communities"||current=="/following"
                 Box {
                     HeaderTab("Communities",communitySelected,enabled,{if(viewer?.subscriptions?.isNotEmpty()==true)communityMenu=true else navigate("/communities")},chevron=viewer?.subscriptions?.isNotEmpty()==true)
-                    DropdownMenu(expanded=communityMenu&&viewer?.subscriptions?.isNotEmpty()==true,onDismissRequest={communityMenu=false},modifier=Modifier.width(menuWidth).testTag("mz-community-menu"),shape=RectangleShape,containerColor=Color(0xFF27224E)) {
+                    if(communityMenu&&viewer?.subscriptions?.isNotEmpty()==true)Popup(popupPositionProvider=CenteredCommunityPopupPosition,
+                        onDismissRequest={communityMenu=false},properties=PopupProperties(focusable=true,dismissOnBackPress=true,dismissOnClickOutside=true)) {
+                        Surface(modifier=Modifier.width(menuWidth).heightIn(max=menuHeight).testTag("mz-community-menu"),shape=RectangleShape,
+                            color=Color(0xFF27224E),border=BorderStroke(1.dp,Color(0xFF625994)),shadowElevation=4.dp) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical=2.dp)) {
                         CommunityDestination("Macchina Zero","Main feed",R.drawable.mz_computer,community==null&&current in setOf("/","/new","/comments")){communityMenu=false;navigate("/")}
                         CommunityDestination("Following","All subscriptions",R.drawable.mz_community_following,current=="/following"){communityMenu=false;navigate("/following")}
                         HorizontalDivider(color=Line)
@@ -181,6 +199,8 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
                         }
                         HorizontalDivider(color=Line)
                         CommunityDestination("Browse all communities →",null,null,current=="/communities",browse=true){communityMenu=false;navigate("/communities")}
+                        }
+                        }
                     }
                 }
             }
@@ -222,6 +242,17 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
     }
 }
 
+/** Center horizontally in the actual Android popup window, independent of
+ * the Communities tab's anchor or scroll offset. Keep the menu below the tab
+ * whenever it fits, otherwise clamp safely into the visible window. */
+internal object CenteredCommunityPopupPosition:PopupPositionProvider {
+    override fun calculatePosition(anchorBounds:IntRect,windowSize:IntSize,layoutDirection:LayoutDirection,popupContentSize:IntSize):IntOffset {
+        val maxX=(windowSize.width-popupContentSize.width).coerceAtLeast(0)
+        val maxY=(windowSize.height-popupContentSize.height).coerceAtLeast(0)
+        return IntOffset(maxX/2,anchorBounds.bottom.coerceIn(0,maxY))
+    }
+}
+
 /** Web's dark purple full-width destinations with real subscribed communities.
  * The popup remains native and scrolls inside the screen at long lists. */
 @Composable private fun CommunityDestination(label:String,subtitle:String?,icon:Int?,selected:Boolean,subscription:Boolean=false,browse:Boolean=false,onClick:()->Unit) {
@@ -229,10 +260,10 @@ internal fun headerArtwork(time:ZonedDateTime):HeaderArtwork {
         .selectable(selected=selected,role=Role.Button,onClick=onClick).heightIn(min=44.dp).padding(horizontal=14.dp,vertical=5.dp),
         verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
         icon?.let{Pixel(it,null,Modifier.size(22.dp,20.dp))}
-        Column(Modifier.weight(1f)) {
+        Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(label,color=if(selected)Sun else if(browse)Mint else Color(0xFFF6F3FF),fontFamily=FontFamily.Monospace,fontSize=if(browse)13.sp else 14.sp,lineHeight=18.sp,
                 fontWeight=if(subscription)FontWeight.Medium else FontWeight.SemiBold)
-            subtitle?.let{Text(it,color=Color(0xFFC6C1EB),fontSize=12.sp,lineHeight=16.sp)}
+            subtitle?.let{Text(it,Modifier.weight(1f,fill=false),color=Color(0xFFC6C1EB),fontSize=12.sp,lineHeight=16.sp,maxLines=2,overflow=TextOverflow.Ellipsis)}
         }
         if(selected)Text("✓",color=Sun,fontSize=14.sp,fontWeight=FontWeight.Bold)
     }

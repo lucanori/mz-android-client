@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -23,6 +24,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.mz.client.core.*
@@ -53,10 +55,21 @@ private val panelMeta=TextStyle(fontSize=13.sp,lineHeight=18.sp)
                 inner()
             }})
         Box(Modifier.heightIn(min=44.dp).clickable(enabled=query.isNotBlank(),role=Role.Button,onClick=submit).testTag("reader-search-submit"),contentAlignment=Alignment.Center) {
-            Box(Modifier.background(if(query.isNotBlank())colors.primary else colors.surfaceVariant,RectangleShape).heightIn(min=36.dp).padding(horizontal=11.dp,vertical=7.dp),contentAlignment=Alignment.Center){
-                Text("Search",fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,color=if(query.isNotBlank())colors.onPrimary else colors.onSurfaceVariant)
+            Box(Modifier.background(colors.primary,RectangleShape).heightIn(min=36.dp).testTag("reader-search-submit-visual").padding(horizontal=11.dp,vertical=7.dp),contentAlignment=Alignment.Center){
+                Text("Search",fontSize=14.sp,lineHeight=18.sp,fontWeight=FontWeight.SemiBold,color=colors.onPrimary)
             }
         }
+    }
+}
+
+/** The web's initial empty search is an intentionally spacious, centered
+ * instruction panel. Fit smaller windows without forcing a fixed tall block. */
+@Composable internal fun EmptySearchHint(message:String?) {
+    val colors=MaterialTheme.colorScheme
+    val top=(LocalConfiguration.current.screenHeightDp*.16f).coerceIn(32f,104f).dp
+    Column(Modifier.fillMaxWidth().testTag("reader-search-empty").padding(start=14.dp,end=14.dp,top=top,bottom=52.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Text(message?:"Enter a word from a story title, or try site:example.com or author:marta.",
+            Modifier.widthIn(max=340.dp).testTag("reader-search-hint"),style=panelMeta.copy(fontSize=14.sp,lineHeight=20.sp,textAlign=TextAlign.Center),color=colors.onSurfaceVariant)
     }
 }
 

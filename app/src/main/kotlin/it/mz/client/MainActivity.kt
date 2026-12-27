@@ -246,7 +246,9 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                 }
                 val search=page.path.substringBefore('?').substringBefore('#')=="/search"
                 if(search)item("search-form"){CompactSearchForm(page.path,false,navigate)}
-                if(page.items.isEmpty()) item("empty") { Empty(page.message ?: if(search&&readerQuery(page.path).isBlank())"Enter a word from a story title, or try site:example.com or author:marta." else "Nothing here yet.") }
+                if(page.items.isEmpty()) item("empty") {
+                    if(search&&readerQuery(page.path).isBlank())EmptySearchHint(page.message) else Empty(page.message?:"Nothing here yet.")
+                }
                 items(page.items,key={"item-${it.id}"}) { item ->
                     when(item) {
                         is Story -> FeedStoryRow(item,enabled,link,action,login,share,openExternal)

@@ -4,6 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import android.content.res.Configuration
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -57,6 +61,32 @@ class ReaderPanelsSmokeTest {
         compose.onNodeWithText("← Back to popular communities").performClick()
         compose.runOnIdle{assertEquals("/communities",paths.last())}
     }
+    @Test fun blankSearchHasCenteredFlexibleHelperAndVisibleDisabledPrimaryButton() {
+        var width by mutableIntStateOf(412);var height by mutableIntStateOf(880)
+        val feed=FeedPage("/search",viewer,emptyList(),null,null,"Search")
+        var requests=0
+        compose.setContent{
+            val config=Configuration(LocalConfiguration.current).apply{screenHeightDp=height}
+            CompositionLocalProvider(LocalConfiguration provides config){MzTheme(ThemeMode.Dark){Box(Modifier.requiredWidth(width.dp)){PageContent(feed,ReaderState(path=feed.path,page=feed,viewer=viewer),more={},navigate={requests++},link={},action={_,_->},reply={},login={},share={},markRead={})}}}
+        }
+        for((w,h) in listOf(412 to 880,320 to 240)){
+            compose.runOnIdle{width=w;height=h}
+            compose.onNodeWithText("Search by keyword").assertExists()
+            val panel=compose.onNodeWithTag("reader-search-empty").getUnclippedBoundsInRoot()
+            val tip=compose.onNodeWithTag("reader-search-hint").getUnclippedBoundsInRoot()
+            assertEquals((panel.left.value+panel.right.value)/2f,(tip.left.value+tip.right.value)/2f,2f)
+            assertEquals((h*.16f).coerceIn(32f,104f),tip.top.value-panel.top.value,2f)
+            val layout=mutableListOf<TextLayoutResult>()
+            compose.onNodeWithTag("reader-search-hint").performSemanticsAction(SemanticsActions.GetTextLayoutResult){it(layout)}
+            assertEquals(TextAlign.Center,layout.single().layoutInput.style.textAlign)
+            compose.onNodeWithTag("reader-search-submit").assertIsNotEnabled()
+            val pixels=compose.onNodeWithTag("reader-search-submit-visual",useUnmergedTree=true).captureToImage().toPixelMap()
+            val color=pixels[2,2]
+            assertEquals(194f/255f,color.red,.03f);assertEquals(182f/255f,color.green,.03f);assertEquals(1f,color.blue,.03f)
+            compose.runOnIdle{assertEquals(0,requests)}
+        }
+    }
+
     @Test fun realHomeSectionRendersAfterMoreAndClearsOnGuestIdentity() {
         val section=listOf(CommunityStory("s/fixture","/s/fixture","Actual community story","/item/21","2h",3))
         var feed by mutableStateOf(FeedPage("/",viewer,listOf(story),"/?before=20",null,null,communityStories=section))

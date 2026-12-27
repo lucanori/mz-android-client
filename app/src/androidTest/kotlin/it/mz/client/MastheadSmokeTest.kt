@@ -2,10 +2,18 @@ package it.mz.client
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import android.view.KeyEvent
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -30,7 +38,7 @@ class MastheadSmokeTest {
         compose.setContent {
             MzTheme { Box(Modifier.requiredWidth(width.dp)) {Masthead(state(),login={},navigate={},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})} }
         }
-        for(px in listOf(360,412,430)) {
+        for(px in listOf(320,360,412,430)) {
             compose.runOnIdle{width=px}
             val header=compose.onNodeWithTag("mz-header").getUnclippedBoundsInRoot()
             val mast=compose.onNodeWithTag("mz-mast").getUnclippedBoundsInRoot()
@@ -46,6 +54,10 @@ class MastheadSmokeTest {
             val top=compose.onNodeWithTag("mz-tab-Top").getUnclippedBoundsInRoot()
             val next=compose.onNodeWithTag("mz-tab-New").getUnclippedBoundsInRoot()
             assertEquals(if(px>=412)23f else 14f,(next.left-top.right).value,1.5f)
+            val submit=compose.onNodeWithTag("mz-submit").getUnclippedBoundsInRoot()
+            assertTrue("Submit retains a 44dp target",(submit.right-submit.left).value>=43f)
+            compose.onNodeWithTag("mz-submit-icon",useUnmergedTree=true).assertExists()
+            compose.onNodeWithText("Submit").assertDoesNotExist()
             val account=compose.onNodeWithTag("mz-account").getUnclippedBoundsInRoot()
             val inbox=compose.onNodeWithTag("mz-inbox").getUnclippedBoundsInRoot()
             val name=compose.onNodeWithTag("mz-account-name",useUnmergedTree=true).getUnclippedBoundsInRoot()
@@ -72,7 +84,7 @@ class MastheadSmokeTest {
         compose.onNodeWithTag("mz-search").performTouchInput{click(center)}
         compose.onNodeWithTag("mz-inbox").performTouchInput{click(center)}
         compose.onNodeWithContentDescription("Play Miniere on website").performClick()
-        compose.onNodeWithContentDescription("Submit on website").performClick()
+        compose.onNodeWithContentDescription("Submit to Home on website").performClick()
         compose.onNodeWithText("Top").assertIsSelected()
         compose.onNodeWithTag("mz-tab-New").performTouchInput{click(center)}
         compose.onNodeWithText("Communities").performClick()
@@ -93,7 +105,7 @@ class MastheadSmokeTest {
         compose.onNodeWithText("Top").assertIsSelected()
         compose.onNodeWithText("Communities").assertIsNotSelected()
         compose.onNodeWithTag("mz-tab-New").performTouchInput{click(center)}
-        compose.onNodeWithContentDescription("Submit on website").performClick()
+        compose.onNodeWithContentDescription("Submit to s/synthetic on website").performClick()
         compose.runOnIdle {
             assertEquals("/s/synthetic?show=new",navigations.last())
             assertEquals(Routes.SITE+"/s/synthetic/submit",external.last())
@@ -108,7 +120,7 @@ class MastheadSmokeTest {
     @Test fun communitiesMenuUsesPhoneWidthAndRealDestinations() {
         val paths=mutableListOf<String>()
         var actualWindow=0f
-        compose.setContent{MzTheme{BoxWithConstraints{
+        compose.setContent{MzTheme{BoxWithConstraints(Modifier.fillMaxSize().testTag("mz-menu-test-window")){
             SideEffect{actualWindow=maxWidth.value}
             Box(Modifier.requiredWidth(360.dp)){Masthead(state(),login={},navigate={paths+=it},back={},logout={},open={},openChat={},theme=ThemeMode.System,onTheme={})}
         }}}
@@ -117,13 +129,37 @@ class MastheadSmokeTest {
         val expected=minOf(360f,actualWindow)-20f
         val measured=(menu.right-menu.left).value
         assertTrue("Actual native menu width ${measured}dp; expected ${expected}dp within ${actualWindow}dp window",kotlin.math.abs(measured-expected)<=5f)
+        val actualX=compose.onNodeWithTag("mz-community-menu").fetchSemanticsNode().layoutInfo.coordinates.positionOnScreen().x
+        val windowX=compose.onNodeWithTag("mz-menu-test-window").fetchSemanticsNode().layoutInfo.coordinates.positionOnScreen().x
+        val expectedX=windowX+with(compose.density){((actualWindow-measured)/2f).dp.toPx()}
+        assertTrue("Centered actual popup: x=$actualX expected=$expectedX",actualX.isFinite()&&kotlin.math.abs(actualX-expectedX)<=with(compose.density){3.dp.toPx()})
+        val main=compose.onNodeWithText("Macchina Zero").getUnclippedBoundsInRoot()
+        val subtitle=compose.onNodeWithText("Main feed").getUnclippedBoundsInRoot()
+        assertTrue("Subtitle inline",subtitle.left.value>=main.right.value-1f)
+        assertTrue(kotlin.math.abs((main.top.value+main.bottom.value)-(subtitle.top.value+subtitle.bottom.value))<=4f)
         compose.onNodeWithText("Main feed").assertIsDisplayed()
         compose.onNodeWithText("All subscriptions").assertIsDisplayed()
         compose.onNodeWithText("Following").performClick()
         compose.runOnIdle{assertEquals(listOf("/following"),paths)}
         compose.onNodeWithText("Communities").performClick()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("mz-community-menu").assertDoesNotExist()
+        compose.runOnIdle{assertEquals(listOf("/following"),paths)}
+        compose.onNodeWithText("Communities").performClick()
         compose.onNodeWithText("Browse all communities →").performClick()
         compose.runOnIdle{assertEquals(listOf("/following","/communities"),paths)}
+    }
+
+    @Test fun communityPopupCentersAt320And412WithEitherAnchorDirection() {
+        for(width in listOf(320,412,800))for(direction in LayoutDirection.entries){
+            val menuWidth=minOf(width-20,490)
+            for(anchor in listOf(IntRect(0,100,60,136),IntRect(width-100,100,width,136))){
+                val position=CenteredCommunityPopupPosition.calculatePosition(anchor,IntSize(width,640),direction,IntSize(menuWidth,180))
+                assertEquals((width-menuWidth)/2,position.x);assertEquals(136,position.y)
+                assertEquals(position.x,width-(position.x+menuWidth))
+            }
+        }
+        assertEquals(120,CenteredCommunityPopupPosition.calculatePosition(IntRect(10,240,100,280),IntSize(320,360),LayoutDirection.Ltr,IntSize(300,240)).y)
     }
 
     @Test fun festiveArtworkUsesRomeSeasonWithoutTimer() {
