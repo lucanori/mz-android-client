@@ -20,6 +20,10 @@ data class ReaderState(
     // path remains separate until the server returns a verified page.
     val requestedPath:String?=null,val readerRetry:Boolean=false,
 )
+data class CommentEditorState(val target:CommentEditTarget,val actor:String,val readerPath:String,val form:CommentEditForm?=null,val draft:String="",
+    val loading:Boolean=false,val saving:Boolean=false,val blocked:Boolean=false,val error:String?=null,val reviewRequired:Boolean=false) {
+    val dirty get()=form!=null&&CommentDraft.normalized(draft)!=form.text
+}
 class MzViewModel internal constructor(application:Application,private val client:MzClient): AndroidViewModel(application) {
     constructor(application:Application):this(application,MzClient(EncryptedSessionStore(application)))
     private val notifications=NotificationSettings(application)
@@ -35,6 +39,65 @@ class MzViewModel internal constructor(application:Application,private val clien
     private var pendingRequest:ReaderRequest?=null
     private var retryPagination=false
     private var readerVisible=false
+    private val _editor=MutableStateFlow<CommentEditorState?>(null)
+    val editor=_editor.asStateFlow()
+    private var editJob:Job?=null
+    private var editEpoch=0L
+
+    private fun currentComment(target:CommentEditTarget):Comment? {
+        val s=_state.value
+        return when(val page=s.page){is ThreadPage->page.comments.find{it.edit==target};is FeedPage->page.items.filterIsInstance<Comment>().find{it.edit==target};else->null}
+            ?.takeIf{it.status==Comment.Status.Live&&it.author?.name==s.viewer?.name&&s.viewer!=null}
+    }
+    fun openCommentEditor(target:CommentEditTarget) {
+        val s=_state.value;val actor=s.viewer?:return
+        if(_editor.value!=null||s.working||s.loading||s.refreshing||s.loadingMore||s.refreshNeeded||currentComment(target)==null)return
+        _editor.value=CommentEditorState(target,actor.name,s.path,loading=true)
+        fetchEditor(false)
+    }
+    private fun fetchEditor(retainDraft:Boolean) {
+        val before=_editor.value?:return;val viewer=_state.value.viewer?:return
+        if(viewer.name!=before.actor||_state.value.path!=before.readerPath||currentComment(before.target)==null){closeEditor();return}
+        val mine=++editEpoch;editJob?.cancel()
+        _editor.value=before.copy(loading=true,error=null)
+        editJob=viewModelScope.launch {
+            try {
+                val form=client.openCommentEditor(viewer,before.target)
+                if(mine!=editEpoch||_state.value.viewer?.name!=before.actor||_state.value.path!=before.readerPath)return@launch
+                _editor.value=before.copy(form=form,draft=if(retainDraft)before.draft else form.text,loading=false,blocked=false,reviewRequired=retainDraft,
+                    error=if(retainDraft)"Latest saved version loaded. Review it before saving your retained draft." else null)
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(mine!=editEpoch)return@launch
+                if(e is SiteException&&e.status==401){closeEditor();invalidateReadAccess(e,before.readerPath)}
+                else _editor.value=before.copy(loading=false,blocked=true,error=error(e))
+            }
+        }
+    }
+    fun reloadCommentEditor(){val edit=_editor.value?:return;if(!edit.loading&&!edit.saving)fetchEditor(edit.form!=null)}
+    fun editCommentDraft(text:String){val edit=_editor.value?:return;if(!edit.loading&&!edit.saving&&edit.form!=null&&text.codePointCount(0,text.length)<=4000)_editor.value=edit.copy(draft=text)}
+    fun closeEditor(){if(_editor.value?.saving==true)return;editEpoch++;editJob?.cancel();_editor.value=null}
+    fun saveCommentEditor(){
+        val edit=_editor.value?:return;val form=edit.form?:return;val viewer=_state.value.viewer?:return
+        if(edit.loading||edit.saving||edit.blocked||!edit.dirty||!CommentDraft.valid(edit.draft)||viewer.name!=edit.actor||_state.value.path!=edit.readerPath||currentComment(edit.target)==null)return
+        _editor.value=edit.copy(saving=true,error=null)
+        generation++;read?.cancel();update{it.copy(working=true,error=null,notice=null)}
+        val mine=++editEpoch
+        editJob=viewModelScope.launch {
+            try {
+                client.saveCommentEdit(viewer,form,edit.draft)
+                if(mine!=editEpoch)return@launch
+                _editor.value=null
+                update{it.copy(working=false,refreshNeeded=true)}
+                load(ReaderRequest(edit.readerPath,LoadKind.Refresh))
+                update{it.copy(notice="Comment saved. Reload the discussion if the updated text is not visible.")}
+            }catch(e:CancellationException){throw e}catch(e:Exception){
+                if(mine!=editEpoch)return@launch
+                update{it.copy(working=false)}
+                if(e is SiteException&&e.status==401){_editor.value=null;invalidateReadAccess(e,edit.readerPath)}
+                else _editor.value=edit.copy(saving=false,blocked=true,error=error(e)+" Reload the saved version before another attempt. Your draft is retained; nothing is retried automatically.")
+            }
+        }
+    }
     init { load(ReaderRequest("/",LoadKind.Home)) }
 
     /** The in-progress foreground request may finish; no additional retry
@@ -54,7 +117,7 @@ class MzViewModel internal constructor(application:Application,private val clien
         if (old != page.viewer?.name) { if(old!=null)notifications.cancel(); history.clear(); usedPages.clear() }
     }
     fun navigate(path: String) {
-        if (_state.value.working) return
+        if (_state.value.working||_editor.value!=null) return
         val target = Routes.native(path) ?: return
         val current = _state.value
         if (target == current.path && pendingRequest==null && !current.refreshNeeded) return
@@ -62,13 +125,13 @@ class MzViewModel internal constructor(application:Application,private val clien
         load(ReaderRequest(target,kind))
     }
     fun home(path: String) {
-        if (_state.value.working) return
+        if (_state.value.working||_editor.value!=null) return
         val target=Routes.native(path)?:return
         load(ReaderRequest(target,LoadKind.Home))
     }
     fun back(): Boolean {
         val current=_state.value
-        if (current.working) return true
+        if (current.working||_editor.value!=null) return true
         // Cancel a not-yet-displayed destination without popping the history of
         // the page still on screen. Revalidate it before enabling mutations.
         if(current.page!=null&&pendingRequest?.path?.let{it!=current.path}==true) {
@@ -87,7 +150,7 @@ class MzViewModel internal constructor(application:Application,private val clien
         return true
     }
     fun refresh() {
-        if (!_state.value.working) load(pendingRequest?:ReaderRequest(_state.value.path,LoadKind.Refresh))
+        if (!_state.value.working&&_editor.value==null) load(pendingRequest?:ReaderRequest(_state.value.path,LoadKind.Refresh))
     }
     fun retryReader() {
         val current=_state.value

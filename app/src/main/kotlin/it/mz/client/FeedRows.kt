@@ -104,7 +104,7 @@ private fun discussionWidth(story:Story)=maxOf(43,(story.commentCount?.toString(
 }
 
 @Composable internal fun FeedByline(item:Item,link:(String)->Unit,community:String?,openExternal:(String)->Unit,share:(String)->Unit,
-    includeActions:Boolean=true,includeShare:Boolean=true,threadMeta:Boolean=false,feedPresentation:Boolean=false) {
+    includeActions:Boolean=true,includeShare:Boolean=true,threadMeta:Boolean=false,feedPresentation:Boolean=false,editComment:(CommentEditTarget)->Unit={},editEnabled:Boolean=false) {
     val muted=MaterialTheme.colorScheme.onSurfaceVariant
     val ink=MaterialTheme.colorScheme.onSurface
     val bylineStyle=if(feedPresentation)feedMetaStyle else metaStyle
@@ -134,6 +134,7 @@ private fun discussionWidth(story:Story)=maxOf(43,(story.commentCount?.toString(
             Text("·",Modifier.align(Alignment.CenterVertically),style=bylineStyle,color=muted)
             Text(community.removePrefix("/"),Modifier.align(Alignment.CenterVertically).clickable(role=Role.Button){link(community)},style=bylineStyle.copy(fontFamily=FontFamily.Monospace),color=MaterialTheme.colorScheme.primary)
         }
+        if(item is Comment)item.edit?.let{Box(Modifier.align(Alignment.CenterVertically)){EditCommentAction(it,editEnabled,editComment)}}
         if(threadMeta&&item is Comment)item.nextBranch?.let{path->Text("next ↓",Modifier.align(Alignment.CenterVertically).clickable(role=Role.Button){link(path)}.semantics{contentDescription="Next branch"},style=bylineStyle,color=MaterialTheme.colorScheme.primary)}
         if(includeActions&&item.path!=null) {
             if(item.controls.canReport)Box(Modifier.align(Alignment.CenterVertically)){FeedReport(item,openExternal,feedPresentation)}
@@ -162,7 +163,7 @@ private fun discussionWidth(story:Story)=maxOf(43,(story.commentCount?.toString(
 }
 
 @Composable internal fun FeedCommentRow(comment:Comment,enabled:Boolean,link:(String)->Unit,action:(Item,VoteAction)->Unit,
-    reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,openExternal:(String)->Unit) {
+    reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,openExternal:(String)->Unit,editComment:(CommentEditTarget)->Unit={}) {
     Column(Modifier.fillMaxWidth().padding(start=3.dp,end=8.dp,top=12.dp,bottom=7.dp).testTag("feed-comment-${comment.id}"),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         comment.source?.let { source ->
             val path=comment.sourceLink?:comment.path
@@ -172,7 +173,7 @@ private fun discussionWidth(story:Story)=maxOf(43,(story.commentCount?.toString(
         Row(horizontalArrangement=Arrangement.spacedBy(5.dp),verticalAlignment=Alignment.Top) {
             CompactScore(comment,enabled,action,login)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                FeedByline(comment,link,null,openExternal,share,includeActions=false,feedPresentation=true)
+                FeedByline(comment,link,null,openExternal,share,includeActions=false,feedPresentation=true,editComment=editComment,editEnabled=enabled)
                 when(comment.status) {
                     Comment.Status.Live -> RichBody(comment.body,link,compact=true)
                     Comment.Status.Deleted -> Text("This comment was deleted",style=metaStyle,fontStyle=FontStyle.Italic)

@@ -153,6 +153,29 @@ object HtmlParser {
         return CommentTarget(root, parent)
     }
 
+    /** The actual edit page must be a comment form for this exact actor,
+     * target and canonical discussion anchor, with the fresh CSRF/version. */
+    fun commentEditForm(html:String,target:CommentEditTarget,actor:String):CommentEditForm {
+        val doc=document(html)
+        val user=viewer(doc)?:throw SiteException(401,"Sign in to continue.")
+        if(user.name!=actor)throw SiteException(401,"The signed-in account changed.")
+        val form=doc.select("form#edit-comment[method=post][action=/edit]").singleOrNull()
+            ?:throw ProtocolException("Comment editing is unavailable.")
+        if(form.hasAttr("data-draft")||field(form,"id")!=target.id.toString()||field(form,"csrf")!=user.csrf)
+            throw ProtocolException("The comment edit form could not be verified.")
+        val version=field(form,"version")?.toLongOrNull()?.takeIf{it>=0&&it<Long.MAX_VALUE}
+            ?:throw ProtocolException("The comment version is unavailable.")
+        val textarea=form.select("textarea[name=text][maxlength=4000][required]:not([disabled]):not([readonly])").singleOrNull()
+            ?:throw ProtocolException("The comment editor is unavailable.")
+        val back=form.select("div.inline > a[href]").mapNotNull{Routes.native(it.attr("href"))}.singleOrNull{path->
+            Routes.storyId(path)==Routes.storyId(target.permalink)&&Routes.commentAnchor(path)==target.id
+        }?:throw ProtocolException("The comment discussion could not be verified.")
+        val original=textarea.wholeText().replace("\r\n","\n").replace('\r','\n')
+        if(!CommentDraft.valid(original))throw ProtocolException("The saved comment is unavailable.")
+        val preview=form.select("#comment-preview.body").singleOrNull()?:throw ProtocolException("The saved preview is unavailable.")
+        return CommentEditForm(target.copy(permalink=back),actor,user.csrf,version,original,rich(preview,back))
+    }
+
     private fun comment(el: Element, current: String, viewer: Viewer?, thread: Long?): Comment? {
         val id = itemId(el, "c") ?: return null
         val row = direct(el, "comment-row") ?: return null
@@ -185,13 +208,15 @@ object HtmlParser {
         val composer=direct(row,"comment-controls")
         val loginReply=viewer==null&&status==Comment.Status.Live&&thread!=null&&
             composer?.select("details.composer a[href]")?.any{text(it)=="Log in to reply"&&Routes.local(it.attr("href"),current)?.substringBefore('?')=="/login"}==true
+        val edit=if(status==Comment.Status.Live&&viewer!=null&&by?.name==viewer.name&&el.hasAttr("data-own")&&path!=null&&Routes.storyId(path)!=null&&
+            meta?.select("a[href]")?.count{it.attr("href")=="/edit?id=$id"}==1)CommentEditTarget(id,path)else null
         return Comment(id, score?.selectFirst("b")?.text()?.toIntOrNull(), if (status == Comment.Status.Live) by else null, age,
             path, parent, ancestors.size, if (status == Comment.Status.Live) rich(body, current) else emptyList(), text(source), status,
             if (status == Comment.Status.Live) reactionControls(composer,controls(row, score, id, viewer),id,by,viewer) else Controls(),
             if (thread != null && status == Comment.Status.Live) reply(composer?.selectFirst("details.composer form[action=/comment]"), thread, id, viewer) else null,
             parentLink=parentLink,parentLabel=if(parentLink!=null)text(parentAnchor) else null,nextBranch=nextBranch,
             originalPoster=status==Comment.Status.Live&&meta?.select(".tag")?.any{ text(it)=="OP" }==true,loginReply=loginReply,
-            sourceLink=sourcePath?.takeIf{thread==null||Routes.storyId(it)==thread})
+            sourceLink=sourcePath?.takeIf{thread==null||Routes.storyId(it)==thread},edit=edit)
     }
 
     /** Home's actual separate compact community section, never inferred from

@@ -105,18 +105,9 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
             val editable=target!=null&&page.viewer!=null&&enabled
             val placeholder=if(page.viewer==null)"Log in to comment" else if(target==null)"Commenting is unavailable" else "Write a comment"
             val visibleDraft=if(page.viewer==null)"" else draft
-            BasicTextField(value=visibleDraft,onValueChange={if(editable&&it.codePointCount(0,it.length)<=4000)onDraft(it)},
-                modifier=Modifier.fillMaxWidth().heightIn(min=80.dp).testTag("thread-comment-field").semantics{contentDescription="Comment"},enabled=editable,
-                textStyle=bodyStyle.copy(color=if(editable)colors.onSurface else colors.onSurfaceVariant),minLines=3,maxLines=6,
-                cursorBrush=SolidColor(colors.primary),decorationBox={inner->
-                    Box(Modifier.fillMaxWidth().heightIn(min=80.dp).background(if(editable)colors.surface else colors.surfaceVariant)
-                        .border(1.dp,colors.outline,RectangleShape).padding(horizontal=8.dp,vertical=7.dp)) {
-                        if(visibleDraft.isEmpty())Text(placeholder,style=bodyStyle,color=colors.onSurfaceVariant)
-                        inner()
-                    }
-                })
+            CommentTextEditor(visibleDraft,onDraft,editable,placeholder,"thread-comment-field",minLines=3,maxLines=6,showHelp=editable)
             if(page.viewer==null)TextButton(onClick=login,modifier=Modifier.testTag("thread-login-comment"),contentPadding=PaddingValues(horizontal=2.dp)){Text("Log in to comment",style=metaStyle)}
-            else if(target!=null)Button(onClick={review(target,draft)},enabled=editable&&draft.isNotBlank(),shape=RectangleShape,
+            else if(target!=null)Button(onClick={review(target,draft)},enabled=editable&&CommentDraft.valid(draft),shape=RectangleShape,
                 modifier=Modifier.testTag("thread-review-comment").heightIn(min=38.dp),contentPadding=PaddingValues(horizontal=10.dp,vertical=6.dp)) {
                 Text("Comment · 1",style=metaStyle.copy(fontWeight=FontWeight.SemiBold));Spacer(Modifier.width(4.dp));Pixel(R.drawable.mz_coin,null,Modifier.size(14.dp))
             } else Text("Commenting is unavailable under the site's current rules.",style=metaStyle,color=colors.onSurfaceVariant)
@@ -126,7 +117,7 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
 }
 
 @Composable internal fun ThreadCommentRow(comment:Comment,collapsed:Boolean,enabled:Boolean,link:(String)->Unit,
-    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,openExternal:(String)->Unit,toggle:()->Unit) {
+    action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,openExternal:(String)->Unit,toggle:()->Unit,editComment:(CommentEditTarget)->Unit={}) {
     val colors=MaterialTheme.colorScheme
     val depth=comment.depth.coerceIn(0,6)
     val branchColor=colors.outline
@@ -144,7 +135,7 @@ private val metaStyle=TextStyle(fontSize=12.sp,lineHeight=16.sp)
             CompactScore(comment,enabled&&!collapsed,action,login,collapsed=collapsed)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment=Alignment.Top) {
-                    Box(Modifier.weight(1f)) {FeedByline(comment,link,null,openExternal,share,includeActions=false,threadMeta=true)}
+                    Box(Modifier.weight(1f)) {FeedByline(comment,link,null,openExternal,share,includeActions=false,threadMeta=true,editComment=editComment,editEnabled=enabled)}
                     Box(Modifier.width(36.dp).heightIn(min=34.dp).clickable(role=Role.Button,onClick=toggle).semantics{contentDescription=if(collapsed)"Expand comment" else "Collapse comment"}.testTag("thread-fold-${comment.id}"),contentAlignment=Alignment.Center) {
                         Text(if(collapsed)"[+]" else "[−]",fontSize=12.sp,lineHeight=16.sp,fontFamily=FontFamily.Monospace,color=colors.onSurfaceVariant)
                     }

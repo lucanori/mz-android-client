@@ -302,6 +302,26 @@ class MzClient internal constructor(private val base: HttpUrl, private val cooki
             ?: throw ProtocolException("The vote receipt was not recognized. Reload before continuing.")
         return result.take(120)
     }
+    /** A fresh exact author form; no redirects to another resource, no retries. */
+    suspend fun openCommentEditor(viewer:Viewer,target:CommentEditTarget):CommentEditForm {
+        require(target.id>0&&Routes.storyId(target.permalink)!=null&&Routes.commentAnchor(target.permalink)==target.id)
+        val wire=send(request(safePath("/edit?id=${target.id}")).get().build())
+        if(wire.status in 300..399&&redirect(wire).encodedPath=="/login")throw SiteException(401,"Sign in to continue.")
+        if(wire.status!=200)throw refusal(wire)
+        return HtmlParser.commentEditForm(wire.body,target,viewer.name)
+    }
+    /** Only the exact versioned comment form is submitted, once. A missing or
+     * mismatched receipt is uncertain, never a reason to repeat the write. */
+    suspend fun saveCommentEdit(viewer:Viewer,form:CommentEditForm,text:String) {
+        require(viewer.name==form.actor&&form.target.id>0&&CommentDraft.valid(text)&&CommentDraft.normalized(text)!=form.text)
+        val wire=post("/edit",listOf("csrf" to form.csrf,"id" to form.target.id.toString(),"version" to form.version.toString(),"text" to text))
+        if(wire.status!=303)throw refusal(wire)
+        val receipt=redirect(wire)
+        if(receipt.encodedPath=="/login")throw SiteException(401,"Sign in to continue.")
+        if(receipt.encodedPath!="/edit"||receipt.encodedQuery!="id=${form.target.id}&saved=${form.version+1}"||receipt.encodedFragment!=null)
+            throw ProtocolException("The edit receipt could not be verified. Reload the comment before continuing.")
+    }
+
     suspend fun comment(viewer: Viewer, target: CommentTarget, text: String): Long {
         require(text.isNotBlank() && text.codePointCount(0, text.length) <= 4000) { "Enter a comment of up to 4,000 characters." }
         require(target.root > 0 && target.parent > 0)

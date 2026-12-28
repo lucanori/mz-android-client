@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -119,6 +120,7 @@ private data class ConfirmVote(val item:Item,val action:VoteAction)
 private data class ReplyDraft(val target:CommentTarget,val initial:String="",val fromInline:Boolean=false)
 @Composable private fun MzApp(model:MzViewModel,theme:ThemeMode,onTheme:(ThemeMode)->Unit) {
     val state by model.state.collectAsStateWithLifecycle()
+    val editor by model.editor.collectAsStateWithLifecycle()
     val context=LocalContext.current
     val installedVersion=remember(context){context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()}
     val updates=remember(context){ReleaseUpdateChecker(UpdatePreference(context),ReleaseLookup()::latest)}
@@ -179,11 +181,12 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                 PullToRefreshBox(isRefreshing=state.refreshing,onRefresh=model::refresh,modifier=Modifier.weight(1f).fillMaxWidth()) {
                     key(state.path.substringBefore('#')) { PageContent(page,state,model::more,model::navigate,link,action,
                         reply={reply=ReplyDraft(it);submittedComment=false},login={login=true},share={share(context,it)},markRead=model::markRead,openExternal={openBrowser(context,it)},
-                        rootDraft=rootDraft,onRootDraft={rootDraft=it},reviewRoot={target,draft->reply=ReplyDraft(target,draft,true);submittedComment=false}) }
+                        rootDraft=rootDraft,onRootDraft={rootDraft=it},reviewRoot={target,draft->reply=ReplyDraft(target,draft,true);submittedComment=false},editComment=model::openCommentEditor) }
                 }
             }
         }
     }
+    editor?.let{edit->key(edit.target.id,edit.actor){CommentEditDialog(edit,model::editCommentDraft,model::saveCommentEditor,model::reloadCommentEditor,model::closeEditor)}}
     if(login) LoginDialog(onDismiss={login=false},onSubmit={name,key->login=false;model.login(name,key)})
     confirmation?.let { c ->
         val description=if(c.action==VoteAction.Down) "Downvote for ${c.item.controls.downCost} streetcred?" else "Upvote for 2 streetcred?"
@@ -214,7 +217,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
 }
 @Composable internal fun PageContent(page:Page,state:ReaderState,more:()->Unit,navigate:(String)->Unit,link:(String)->Unit,
     action:(Item,VoteAction)->Unit,reply:(CommentTarget)->Unit,login:()->Unit,share:(String)->Unit,markRead:()->Unit,openExternal:(String)->Unit=link,
-    rootDraft:String?=null,onRootDraft:(String)->Unit={},reviewRoot:(CommentTarget,String)->Unit={target,_->reply(target)}) {
+    rootDraft:String?=null,onRootDraft:(String)->Unit={},reviewRoot:(CommentTarget,String)->Unit={target,_->reply(target)},editComment:(CommentEditTarget)->Unit={}) {
     val lazy=rememberLazyListState()
     var communitiesExpanded by remember(page.path.substringBefore('#'),page.viewer?.name){mutableStateOf(true)}
     val collapsed=remember(page.path.substringBefore('#')){mutableStateListOf<Long>()}
@@ -265,7 +268,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                 items(page.items,key={"item-${it.id}"}) { item ->
                     when(item) {
                         is Story -> FeedStoryRow(item,enabled,link,action,login,share,openExternal)
-                        is Comment -> FeedCommentRow(item,enabled,link,action,reply,login,share,openExternal)
+                        is Comment -> FeedCommentRow(item,enabled,link,action,reply,login,share,openExternal,editComment)
                     }
                     FeedDivider()
                 }
@@ -292,7 +295,7 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
                     if(page.comments.isEmpty())Empty(page.message?:"No comments yet.")
                 }
                 itemsIndexed(visible,key={_,comment->"c${comment.id}"}) { index,comment ->
-                    ThreadCommentRow(comment,comment.id in collapsed,enabled,link,action,reply,login,share,openExternal,{if(comment.id in collapsed)collapsed.remove(comment.id)else collapsed.add(comment.id)})
+                    ThreadCommentRow(comment,comment.id in collapsed,enabled,link,action,reply,login,share,openExternal,{if(comment.id in collapsed)collapsed.remove(comment.id)else collapsed.add(comment.id)},editComment)
                     // Separate complete conversations, never a parent from its branch.
                     // Newest is delivered flat by the server, so every following row is a root.
                     if(visible.getOrNull(index+1)?.depth==0)FeedDivider(Modifier.testTag("thread-group-divider-${comment.id}"))
@@ -344,11 +347,11 @@ private data class ReplyDraft(val target:CommentTarget,val initial:String="",val
 @Composable internal fun CommentDialog(busy:Boolean,refreshNeeded:Boolean,error:String?,name:String,onDismiss:()->Unit,onSubmit:(String)->Unit,
     initialDraft:String="",onDraftChanged:(String)->Unit={}) {
     var body by remember(initialDraft){mutableStateOf(initialDraft)}
-    AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text("Write a comment")},text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+    AlertDialog(onDismissRequest={if(!busy)onDismiss()},title={Text("Write a comment")},text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
         Text("Posting as $name costs 1 streetcred. Review the text and the site's posting rules before submitting.")
-        OutlinedTextField(body,{if(it.codePointCount(0,it.length)<=4000){body=it;onDraftChanged(it)}},modifier=Modifier.testTag("comment-dialog-field"),label={Text("Comment")},minLines=4,maxLines=8,enabled=!busy)
+        CommentTextEditor(body,{body=it;onDraftChanged(it)},!busy,"Write a comment","comment-dialog-field",minLines=4,maxLines=8,showHelp=true)
         Text("${body.codePointCount(0,body.length)}/4000",style=MaterialTheme.typography.bodySmall)
         if(error!=null)Text(error,color=MaterialTheme.colorScheme.error,fontSize=13.sp)
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
-    }},confirmButton={Button(onClick={onSubmit(body)},modifier=Modifier.testTag("comment-confirm"),enabled=body.isNotBlank()&&!busy&&!refreshNeeded){Text("Comment · 1")}},dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("Cancel")}})
+    }},confirmButton={Button(onClick={onSubmit(body)},modifier=Modifier.testTag("comment-confirm"),enabled=CommentDraft.valid(body)&&!busy&&!refreshNeeded){Text("Comment · 1")}},dismissButton={TextButton(onClick=onDismiss,enabled=!busy){Text("Cancel")}})
 }

@@ -16,6 +16,9 @@ data class RichBlock(val spans: List<RichSpan>, val kind: Kind = Kind.Paragraph,
     val plainText: String get() = spans.joinToString("") { it.text }
 }
 data class CommentTarget(val root: Long, val parent: Long)
+/** Author edit permission comes from the current row's actual link, never its age. */
+data class CommentEditTarget(val id:Long,val permalink:String)
+data class CommentEditForm(val target:CommentEditTarget,val actor:String,val csrf:String,val version:Long,val text:String,val savedPreview:List<RichBlock>)
 sealed interface Item {
     val id: Long
     val score: Int?
@@ -34,7 +37,7 @@ data class Comment(
     override val id: Long, override val score: Int?, override val author: Author?, override val age: String,
     override val path: String?, val parent: Long?, val depth: Int, val body: List<RichBlock>,
     val source: String?, val status: Status, override val controls: Controls, val reply: CommentTarget?,
-    val parentLink:String?=null,val parentLabel:String?=null,val nextBranch:String?=null,val originalPoster:Boolean=false,val loginReply:Boolean=false,val sourceLink:String?=null,
+    val parentLink:String?=null,val parentLabel:String?=null,val nextBranch:String?=null,val originalPoster:Boolean=false,val loginReply:Boolean=false,val sourceLink:String?=null,val edit:CommentEditTarget?=null,
 ): Item { enum class Status { Live, Deleted, Moderated, Unavailable } }
 
 data class Community(val name: String, val path: String, val postCount: String?)

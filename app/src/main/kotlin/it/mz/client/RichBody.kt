@@ -30,7 +30,7 @@ import it.mz.client.core.RichBlock
 /** Native pre-wrap: Text receives the exact original characters, including
  * internal/trailing newlines and space around links. Blocks retain semantic
  * styling without rendering HTML or launching a web runtime. */
-@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier,compact:Boolean=false,detail:Boolean=false) {
+@Composable internal fun RichBody(blocks:List<RichBlock>,link:(String)->Unit,modifier:Modifier=Modifier,compact:Boolean=false,detail:Boolean=false,interactiveLinks:Boolean=true) {
     val colors=MaterialTheme.colorScheme
     Column(modifier,verticalArrangement=Arrangement.spacedBy(if(detail)0.dp else if(compact)4.dp else 8.dp)) {
         for(block in blocks) {
@@ -43,8 +43,8 @@ import it.mz.client.core.RichBlock
                     val style=SpanStyle(fontWeight=if(span.bold)FontWeight.Bold else null,fontStyle=if(span.italic)FontStyle.Italic else null,
                         fontFamily=if(span.code)FontFamily.Monospace else null,background=if(span.code&&block.kind!=RichBlock.Kind.Code)colors.surfaceVariant else androidx.compose.ui.graphics.Color.Unspecified)
                     val url=span.url
-                    if(url!=null)withLink(LinkAnnotation.Clickable(url,TextLinkStyles(style=SpanStyle(color=colors.primary,textDecoration=TextDecoration.Underline)),linkInteractionListener={link(url)})){withStyle(style){append(span.text)}}
-                    else withStyle(style){append(span.text)}
+                    if(url!=null&&interactiveLinks)withLink(LinkAnnotation.Clickable(url,TextLinkStyles(style=SpanStyle(color=colors.primary,textDecoration=TextDecoration.Underline)),linkInteractionListener={link(url)})){withStyle(style){append(span.text)}}
+                    else withStyle(if(url!=null)style.copy(color=colors.primary,textDecoration=TextDecoration.Underline)else style){append(span.text)}
                 }
             }
             val quoted=block.kind==RichBlock.Kind.Quote||block.quoteDepth>0
